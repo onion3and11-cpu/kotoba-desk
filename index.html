@@ -147,13 +147,14 @@ progress{width:100%;height:10px;margin:10px 0;accent-color:var(--blue)}#recbar{p
   <div id="ytnext" hidden><div class="r"><button class="main" id="recyt">錄這支影片的聲音</button></div><p>會從頭播一次。跳出視窗時選「這個分頁」，並打開「同時分享分頁音訊」。只存在這台電腦。</p></div>
   <h3>找歌詞</h3><div class="r"><input id="fsong" placeholder="歌名" aria-label="歌名"><input id="fart" placeholder="原唱或歌手" aria-label="原唱或歌手"><button class="line" id="fgo">搜尋</button></div><div id="fres" role="status"></div>
   <p id="flinks" hidden>想要現成中文翻譯：<a id="gbaha" target="_blank" rel="noopener">在巴哈找</a>或<a id="gall" target="_blank" rel="noopener">全網找</a>。打開文章後全選、複製，貼到下面，會自動挑出歌詞。</p>
-  <h3>電腦裡的影片或歌曲</h3><div class="r"><button class="line" id="pickm">選擇影音檔</button><span id="mname"></span></div>
-  <div id="recbox"><p>影片不讓別的網站播放時，可以錄其他分頁：按下後選那個分頁並打開「同時分享分頁音訊」，再從頭播放。</p><div class="r"><button class="line" id="rec">錄其他分頁</button></div></div>
-  <h3>字幕或歌詞</h3><div class="r"><button class="line" id="picks">選擇 SRT、VTT、LRC、TXT</button></div>
+  <h3>已經有字幕或歌詞</h3><div class="r"><button class="line" id="picks">選擇 SRT、VTT、LRC、TXT</button></div>
   <div class="r"><textarea id="paste" aria-label="貼上字幕或歌詞" placeholder="或貼在這裡。沒有時間也可以：一行原文、一行中文，之後再對時間。"></textarea></div>
+  <div class="r"><button class="line" id="usepaste">使用貼上的內容</button></div>
   <h3>到處都找不到歌詞</h3><p>用語音辨識聽寫出原文草稿。唱歌比說話難辨識，一定會有錯字，要再核對。</p>
   <div class="r"><select id="dlang" aria-label="語言"><option value="japanese">日文</option><option value="english">英文</option><option value="korean">韓文</option></select><select id="dsize" aria-label="模型"><option value="large">較準，下載約 565 MB，需要顯示卡</option><option value="small">較快，下載約 250 MB</option></select><button class="line" id="dict">開始聽寫</button></div>
-  <div class="r end"><button id="blank">清空，從頭開始</button><button data-x>關閉</button><button class="main" id="usepaste">使用貼上的內容</button></div>
+  <h3>電腦裡的影片或歌曲</h3><div class="r"><button class="line" id="pickm">選擇影音檔</button><span id="mname"></span></div>
+  <div id="recbox"><p>影片不讓別的網站播放時，可以錄其他分頁：按下後選那個分頁並打開「同時分享分頁音訊」，再從頭播放。</p><div class="r"><button class="line" id="rec">錄其他分頁</button></div></div>
+  <div class="r end"><button id="blank">清空，從頭開始</button><button data-x>關閉</button></div>
 </dialog>
 <dialog id="dexp"><h2>匯出字幕</h2><p id="warnx"></p>
   <div class="r"><select id="xtype" aria-label="格式"><option value="srt">SRT（最通用）</option><option value="vtt">VTT（網頁影片）</option><option value="lrc">LRC（音樂播放器）</option></select>
@@ -175,9 +176,9 @@ progress{width:100%;height:10px;margin:10px 0;accent-color:var(--blue)}#recbar{p
 <input type="file" id="fm" accept="audio/*,video/*,.m4a,.webm,.mkv" hidden><input type="file" id="fs" accept=".srt,.vtt,.lrc,.txt,text/plain" hidden>
 <audio id="audio" hidden></audio>
 
-<script src="core.js"></script>
-<script src="align.js"></script>
-<script src="engine.js"></script>
-<script src="app.js"></script>
+<script src="core.js?v=36b"></script>
+<script src="align.js?v=36b"></script>
+<script src="engine.js?v=36b"></script>
+<script src="app.js?v=36b"></script>
 </body>
 </html>
