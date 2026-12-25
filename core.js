@@ -3,7 +3,8 @@
    ok：使用者確認過　est：時間是估算的　mt：中文是機器草稿 */
 const Core = (() => {
   const KANA = /[\u3041-\u3096\u30a1-\u30fa\uff66-\uff9f]/, HANGUL = /[\uac00-\ud7af\u1100-\u11ff]/, HAN = /[\u3400-\u9fff]/;
-  const isForeign = t => KANA.test(t) || HANGUL.test(t);
+  // 長句裡只夾一兩個「の」的是中文，不是日文
+  const isForeign = t => { if (HANGUL.test(t)) return true; if (!KANA.test(t)) return false; const n = (t.match(/[\u3041-\u3096\u30a1-\u30fa\uff66-\uff9f]/g) || []).length, h = (t.match(/[\u3400-\u9fff]/g) || []).length; return n + h < 9 || n / (n + h) > .12; };
   const isHanOnly = t => HAN.test(t) && !isForeign(t);
   let n = 0;
   const cue = (s, e, src, zh, more) => ({ id: 'c' + Date.now().toString(36) + (n++), s, e, src: src || '', zh: zh || '', ok: false, est: false, mt: false, ...more });
@@ -98,7 +99,7 @@ const Core = (() => {
     return out;
   }
   function parse(text) {
-    text = String(text).replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
+    text = String(text).replace(/^\ufeff/, '').replace(/\r\n?/g, '\n').replace(/[\u00a0\u2002-\u200a\u202f]/g, ' ');
     if (/-->/.test(text)) return parseBlocks(text);
     if (/\[\d+:\d+/.test(text)) return parseLrc(text);
     return parsePlain(text);

@@ -38,3 +38,5 @@ test('聽寫：只切有人聲的地方，太長會切開',()=>{const v=new Floa
 test('聽寫：去掉模型亂編的句子和鬼打牆',()=>{const r=C.tidyDictation([{text:'♪',s:0,e:1},{text:'ご視聴ありがとうございました',s:1,e:3},{text:'夜明けの駅で 君を待ってる 白い息だけ',s:3,e:9},{text:'ああああああああああああ',s:9,e:12}]);a.deepEqual(r.slice(0,2).map(x=>x.text),['夜明けの駅で 君を待ってる','白い息だけ']);a.ok(r.at(-1).text.length<8);a.ok(r[1].s>6&&r[1].e<=9)});
 
 test('中文行裡有「・」或英文也算中文；雙子音羅馬拼音會去掉',()=>{const c=C.parse('PV：某某\n去って回って　ハートビッグで\nsatte mawatte     ha-to biggu de\n以Heart Big　離去轉動\nブラッディ・グルービー　空いた両手で\nburaddi guru-bi-     aita ryoute de\n用空空如也的雙手　Bloody・Groovy\n困難もいずれ忘れられるはず\nkonnan mo i zu re wasure ra re ru ha zu\n本來總有一天也能忘卻困難');a.equal(c.length,3);a.ok(c.every(x=>x.zh));a.equal(c[1].zh,'用空空如也的雙手 Bloody・Groovy')});
+
+test('網頁的不斷行空格、夾一個「の」的中文後記',()=>{const c=C.parse('去って回って　ハートビッグで\nsatte mawatte\u00a0\u00a0\u00a0 ha-to biggu de\n離去轉動\n困難もいずれ忘れられるはず\nkonnan mo i zu re\u00a0wasure\n本來總有一天也能忘卻困難\n日文沒有很好，中文也沒有很好，如果有任何翻譯上の問題請告訴我');a.equal(c[0].zh,'離去轉動');a.equal(c[1].zh,'本來總有一天也能忘卻困難');a.ok(c.every(x=>!/satte|konnan/.test(x.src)))});
