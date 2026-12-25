@@ -237,17 +237,19 @@ async function openLink(url, quiet) {
 
 /* ---------- 找歌詞 ---------- */
 let found = [], fjob = 0;
-async function findLyrics() {
+async function findLyrics(retry) {
   const song = $('fsong').value.trim(), art = $('fart').value.trim(), id = ++fjob; if (!song) return $('fres').textContent = '先填歌名。';
   const g = q => 'https://www.google.com/search?q=' + encodeURIComponent(q); $('gbaha').href = g(`${song} ${art} 中文 歌詞 翻譯 site:home.gamer.com.tw`); $('gall').href = g(`${song} ${art} 歌詞 中文翻譯`); $('flinks').hidden = false; $('fres').textContent = '搜尋中…';
   const get = q => fetch('https://lrclib.net/api/search?q=' + encodeURIComponent(q)).then(r => r.ok ? r.json() : []).catch(() => null), alt = [...new Set([art, ...(info?.singers || [])])].filter(Boolean);
   const R = await Promise.all([...new Set([`${song} ${art}`.trim(), song, ...alt.slice(0, 3)])].map(get)); if (id !== fjob) return; const seen = new Map();
-  for (const x of R.flat()) if (x && (x.syncedLyrics || x.plainLyrics)) { const k = Math.max(0, ...[song, ...(info?.songs || [])].map(s => Core.sameSong(s, x.trackName || ''))); if (!k) continue; const score = k * 10 + (art && Core.sameSong(art, x.artistName || '') ? 5 : 0) + (x.syncedLyrics ? 2 : 0) - Math.min(4, Math.abs((x.duration || 0) - (dur || x.duration || 0)) / 30), key = Core.sameSong(x.trackName, song) + x.artistName + Math.round(x.duration / 3) + !!x.syncedLyrics; if (!seen.has(key) || seen.get(key).score < score) seen.set(key, { ...x, score }); }
-  found = [...seen.values()].sort((x, y) => y.score - x.score).slice(0, 6); const off = R.every(x => x === null);
+  for (const x of R.flat()) if (x && (x.syncedLyrics || x.plainLyrics)) { const k = Core.sameSong(song, x.trackName || ''); if (!k) continue; const score = k * 10 + (art && Core.sameSong(art, x.artistName || '') ? 5 : 0) + (x.syncedLyrics ? 2 : 0) - Math.min(4, Math.abs((x.duration || 0) - (dur || x.duration || 0)) / 30), key = Core.sameSong(x.trackName, song) + x.artistName + Math.round(x.duration / 3) + !!x.syncedLyrics; if (!seen.has(key) || seen.get(key).score < score) seen.set(key, { ...x, score }); }
+  found = [...seen.values()].sort((x, y) => y.score - x.score).slice(0, 6);
+  if (!found.length && retry !== true && info?.songs[1] && song === info.songs[0]) { $('fsong').value = info.songs[1]; $('fart').value = info.original || info.songs[0]; return findLyrics(true); }   /* 「歌手 - 歌名」的寫法 */
+  const off = R.every(x => x === null);
   $('fres').innerHTML = found.length ? found.map((x, i) => `<button class="line hit" data-hit="${i}"><b>${esc(x.trackName)}</b><span>${esc(x.artistName)}，${short(x.duration || 0)}，${x.syncedLyrics ? '有時間' : '只有文字'}</span></button>`).join('') : off ? '歌詞庫連不上，請用下面的連結找。' : '歌詞庫沒有這首。先用下面的連結找，真的沒有再用聽寫。';
 }
 $('fres').onclick = e => { const b = e.target.closest('[data-hit]'); if (!b) return; const x = found[+b.dataset.hit]; loadText(x.syncedLyrics || x.plainLyrics); note('歌詞已放進來。按「自動對時間」對上這個版本；中文可以之後補。'); };
-$('ytgo').onclick = () => openLink($('yturl').value); $('yturl').onpaste = () => setTimeout(() => Core.videoId($('yturl').value) && openLink($('yturl').value)); $('yturl').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); openLink(e.target.value); } }; $('fgo').onclick = findLyrics;
+$('ytgo').onclick = () => openLink($('yturl').value); $('yturl').onpaste = () => setTimeout(() => Core.videoId($('yturl').value) && openLink($('yturl').value)); $('yturl').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); openLink(e.target.value); } }; $('fgo').onclick = () => findLyrics();
 
 /* ---------- 錄這支影片：聲音直接對齊影片時間 ---------- */
 async function recYT() {
@@ -274,7 +276,7 @@ $('recyt').onclick = recYT;
 async function dictate() {
   if (inClaude) return $('dlocal').showModal(); if (run1) return $('dauto').showModal(); if (S.demo) return note('先開啟你的影片或歌曲。'); if (!pcm) return note(yt ? '先錄這支影片，才有聲音可以聽寫。' : '先開啟影音檔，才有聲音可以聽寫。');
   if (S.cues.length && !S.cues.every(c => c.dict) && !dictate.sure) { dictate.sure = true; setTimeout(() => dictate.sure = false, 8000); return note('聽寫會取代現在的字幕。', '確定聽寫', dictate, 8000); } dictate.sure = false;
-  const size = $('dsize').value; if (size === 'large' && !(await navigator.gpu?.requestAdapter().catch(() => null))?.features.has('shader-f16')) return note('這台電腦的瀏覽器不支援「較準」的模型，請改用「較快」。');
+  const size = $('dsize').value; if (size === 'large' && !(await navigator.gpu?.requestAdapter().catch(() => null))?.features.has('shader-f16')) return note('這台電腦的瀏覽器不支援「較準」的模型，請改用「較小」。');
   const ctl = run1 = new AbortController(), src = pcm; $('dopen').close(); $('aubar').value = 0; $('autx').textContent = '準備中'; $('dauto').showModal();
   try {
     const r = await Engine.dictate({ pcm: src, em: heard?.pcm === src ? heard.em : null, size, lang: $('dlang').value, signal: ctl.signal, cut: Core.voiceSpans, onProgress: (p, t) => { $('aubar').value = p; $('autx').textContent = t; } }); if (pcm === src) heard = { pcm: src, em: r.em };
