@@ -74,8 +74,17 @@ const Core = (() => {
     const L = lines.map(x => x.replace(/[\u200b\ufeff]/g, '').replace(/\u3000+/g, ' ').trim()).filter(x => x && !isNoise(x)), ja = L.some(isForeign);
     return L.filter((x, i) => !(ja && isRomaji(x) && (isForeign(L[i - 1] || '') || isForeign(L[i + 1] || '') || isRomaji(L[i - 1] || '') || (isHanOnly(L[i - 1] || '') && isForeign(L[i - 2] || '')))));
   }
+  // 整頁複製時會混進選單、留言：日文行最密集的那一段才是歌詞
+  function lyricBlock(lines) {
+    const L = lines.map(x => x.trim()).filter(Boolean), at = L.map((x, i) => isForeign(x) && !CREDIT.test(x) ? i : -1).filter(i => i >= 0); if (at.length < 6 || L.length < 60) return lines;
+    const G = []; for (const i of at) { const g = G.at(-1); if (g && i - g.at(-1) <= 6) g.push(i); else G.push([i]); }
+    // 逐行對照（日／羅馬／中）最像歌詞；清單標題後面不會規律地接中文或羅馬拼音
+    const score = g => g.filter(i => isRomaji(L[i + 1] || '') || (isHanOnly(L[i + 1] || '') && L[i + 1].length > 1)).length * 2 + g.length, best = G.reduce((a, b) => score(b) > score(a) ? b : a);
+    if (best.length < 6 || score(best) < best.length * 1.6) return lines; let end = best.at(-1); while (end + 1 < L.length && end - best.at(-1) < 2 && (isRomaji(L[end + 1]) || isHanOnly(L[end + 1]))) end++;
+    return L.slice(best[0], end + 1);
+  }
   function parsePlain(text) {
-    const L = tidyLines(text.split('\n')); if (!L.length) return [];
+    const L = tidyLines(lyricBlock(text.split('\n'))); if (!L.length) return [];
     if (L.some(x => x.includes('\t'))) return L.map(x => { const [a, ...b] = x.split('\t'); return cue(null, null, a.trim(), b.join(' ').trim()); });
     if (zhOnly(L)) return L.map(x => cue(null, null, '', x));
     // 整段原文之後接整段中文
@@ -187,6 +196,6 @@ const Core = (() => {
     const b = l.map((c, i) => `${i + 1}\n${fmt(c.s, sep)} --> ${fmt(c.e, sep)}\n${body(c).join('\n')}\n`).join('\n');
     return type === 'vtt' ? 'WEBVTT\n\n' + b : b;
   }
-  return { pin, sortCues, applyAlign, tidyLines, isRomaji, cue, parse, parseTime, fmt, timed, issues, LABEL, shift, fillGaps, onset, split, merge, exportAs, r3 };
+  return { lyricBlock, pin, sortCues, applyAlign, tidyLines, isRomaji, cue, parse, parseTime, fmt, timed, issues, LABEL, shift, fillGaps, onset, split, merge, exportAs, r3 };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
