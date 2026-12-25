@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>Kotoba 校對台</title>
+<meta name="claude:search" content="A subtitle and lyric proofreading desk in Traditional Chinese for Japanese, English and Korean songs and videos. Shows the subtitle list, video or karaoke line and draggable waveform on one screen; edit text, line lyrics up with the singing automatically (downloaded copy) or by pinning a few lines, tap along, then export SRT, VTT or LRC. White workspace with a cobalt karaoke stage. Similar to Subtitle Edit or Aegisub.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap">
+<style>
+/* 白色工作區 + 鈷藍卡拉 OK 舞台；黃色只代表「正在唱」，珊瑚紅只代表「要處理」 */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15161d);--soft:light-dark(#f2f3f7,#1f212b);--line:light-dark(#dcdee6,#333644);--ink:light-dark(#191b26,#f1f2f7);--dim:light-dark(#5d6172,#a5a9ba);--blue:light-dark(#1f3fd6,#8ea2ff);--onblue:light-dark(#fff,#10131f);--pick:light-dark(#e9edff,#252c4d);--warn:light-dark(#c22f4b,#ff8b9c);--wave:light-dark(#9aa3c4,#5e6789);--stage:#1b37c4;--sing:#ffe14a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif;display:grid;grid-template:"head head" auto "list stage" minmax(0,1fr) "time time" auto/minmax(0,1.12fr) minmax(0,1fr);overflow:hidden}
+[lang=ja]{font-family:"Zen Kaku Gothic New","Noto Sans TC","Hiragino Sans","Yu Gothic",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:0;background:none;border-radius:8px;min-height:36px;padding:0 12px;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){background:var(--soft)}button:disabled{opacity:.38;cursor:default}
+button.main{background:var(--blue);color:var(--onblue);font-weight:700}button.main:hover:not(:disabled){background:var(--blue);filter:brightness(1.1)}
+button.line{box-shadow:inset 0 0 0 1px var(--line)}button[aria-pressed=true]{background:var(--pick);color:var(--blue);font-weight:700}
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+input,select,textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:36px;padding:5px 10px}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-4px}
+.ico{padding:0 9px}
+@media (pointer:coarse){button,input,select{min-height:44px}input,select,textarea{font-size:16px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+claude-header,.head{grid-area:head;display:flex;align-items:center;gap:4px;padding:8px 14px;border-bottom:1px solid var(--line)}
+.head b{font-size:17px;white-space:nowrap}
+#title{flex:1;border-color:transparent;font-weight:500;text-overflow:ellipsis;margin-inline:6px}#title:hover,#title:focus{border-color:var(--line)}
+</style>
+<claude-header class="head">
+  <b>Kotoba 校對台</b>
+  <input id="title" aria-label="作品名稱" autocomplete="off">
+  <button class="ico" id="undo" title="還原（Ctrl+Z）" aria-label="還原"><svg viewBox="0 0 24 24"><path d="M4 9h10a6 6 0 0 1 0 12H9M4 9l5-5M4 9l5 5"/></svg></button>
+  <button class="ico" id="redo" title="重做（Ctrl+Shift+Z）" aria-label="重做"><svg viewBox="0 0 24 24"><path d="M20 9H10a6 6 0 0 0 0 12h5M20 9l-5-5M20 9l-5 5"/></svg></button>
+  <button class="line" id="open">開啟</button>
+  <button class="main" id="export">匯出</button>
+</claude-header>
+
+<style>
+#listbox{grid-area:list;display:flex;flex-direction:column;border-right:1px solid var(--line)}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 14px;border-bottom:1px solid var(--line)}
+#find{flex:1 1 130px}
+#sum{flex:1 0 100%;display:flex;flex-wrap:wrap;align-items:center;gap:2px 14px;font-size:14px;color:var(--dim)}#sum strong{color:var(--ink)}#sum .w strong{color:var(--warn)}
+#rows{flex:1;overflow-y:auto;list-style:none;margin:0;padding:0 0 40vh;overscroll-behavior:contain;position:relative}
+.row{display:grid;grid-template-columns:74px minmax(0,1fr) auto;gap:0 10px;padding:9px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+.row:hover{background:var(--soft)}.row.sel{background:var(--pick);cursor:default;padding-block:14px}
+.t{font-size:14px;font-variant-numeric:tabular-nums;color:var(--dim);padding:2px 0;min-height:0;text-align:left;align-self:start}.t:hover:not(:disabled){background:none;color:var(--blue)}
+.now .t{color:var(--blue);font-weight:700}.now .t::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--blue);margin-right:5px}
+.row p{margin:0;overflow-wrap:anywhere}.row .src{font-size:16px;font-weight:500;line-height:1.45}.row .zh{color:var(--dim)}.now .zh{color:var(--ink)}
+.tags{grid-column:2/-1;font-size:13px;color:var(--warn)}.tags i{font-style:normal;color:var(--dim)}
+.done{color:var(--blue);align-self:center}
+.ed{grid-column:1/-1;display:grid;gap:8px}
+.ed textarea{width:100%;resize:none;field-sizing:content;min-height:42px;padding:8px 10px;line-height:1.45}.ed .src{font-size:18px}.ed .zh{font-size:17px;color:var(--ink)}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.tools label{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--dim)}.tools input{width:92px;font-variant-numeric:tabular-nums;color:var(--ink)}
+.tools .sp{margin-left:auto}.now1{font-weight:700;color:var(--blue)}.pair{display:flex;gap:6px;margin-right:8px}
+.empty{padding:40px 24px;color:var(--dim)}
+</style>
+<section id="listbox" aria-label="字幕">
+  <div class="bar">
+    <div id="sum" role="status"></div>
+    <input id="find" type="search" placeholder="搜尋原文或中文" aria-label="搜尋原文或中文">
+    <button class="main" id="auto" title="聽聲音，把每句歌詞放到正確的時間">自動對時間</button>
+    <button class="line" id="only" aria-pressed="false">只看要處理的</button>
+    <button class="line" id="next">下一個問題</button>
+    <button class="line" id="more" aria-haspopup="dialog">整份處理</button>
+  </div>
+  <ol id="rows"></ol>
+</section>
+
+<style>
+#stage{grid-area:stage;background:var(--stage);color:#fff;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden;padding:clamp(14px,3vw,44px)}
+#video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#video[hidden]{display:none}
+.sing{position:relative}
+#ksrc{font-size:clamp(24px,3.5vw,50px);font-weight:900;line-height:1.28;margin:0;overflow-wrap:anywhere;text-wrap:balance}
+#ksrc span{transition:color .12s}#ksrc .on{color:var(--sing)}
+#kzh{font-size:clamp(17px,1.9vw,27px);font-weight:500;margin:.45em 0 0;text-wrap:balance}
+#knext{margin:clamp(12px,3vw,44px) 0 0;font-size:16px;color:#c9d2ff}
+.hasvid{justify-content:flex-end!important}.hasvid .sing{text-align:center;text-shadow:0 0 6px #000,0 2px 3px #000}.hasvid #knext{display:none}.hasvid #ksrc{font-size:clamp(20px,2.4vw,34px)}
+#demo{position:absolute;inset:auto 0 0;margin:0;padding:10px clamp(14px,3vw,44px);font-size:13px;color:#dfe5ff;background:#1730ad}
+#drop{position:fixed;inset:0;z-index:9;background:#1b37c4f0;color:#fff;font-size:26px;font-weight:700;display:grid;place-content:center}#drop[hidden]{display:none}
+</style>
+<section id="stage" aria-label="影片與目前字幕">
+  <video id="video" playsinline hidden></video>
+  <div class="sing"><p id="ksrc" lang="ja"></p><p id="kzh"></p><p id="knext" lang="ja"></p></div>
+  <p id="demo">這是示範：歌詞和聲音都是自編的，故意留了幾個錯誤給你試改。按「開啟」換成你的檔案。</p>
+</section>
+
+<style>
+#time{grid-area:time;border-top:1px solid var(--line);background:var(--bg);user-select:none;-webkit-user-select:none}
+.trans{display:flex;align-items:center;gap:6px;padding:7px 14px;overflow-x:auto;scrollbar-width:none}.trans>*{flex:none}
+#play{width:44px;padding:0}#play svg{fill:currentColor;stroke-width:1.5}
+#clock{font-variant-numeric:tabular-nums;font-weight:500;padding:0 6px;min-width:142px}
+#all{display:block;width:100%;height:26px;cursor:pointer;touch-action:none}
+#wave{display:block;width:100%;height:142px;touch-action:none;border-top:1px solid var(--line)}
+.push{margin-left:auto}
+#msg{position:fixed;left:50%;bottom:226px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:10px;padding:10px 16px;max-width:min(92vw,560px);z-index:5;display:flex;gap:10px;align-items:center}#msg[hidden]{display:none}#msg button{color:inherit;font-weight:700;text-decoration:underline;min-height:28px}#msg button:hover{background:none}#msg button[hidden]{display:none}
+#tapbar{position:absolute;inset:0;background:var(--stage);display:flex;flex-direction:column;justify-content:center;align-items:center;gap:14px;text-align:center;padding:16px;z-index:2}#tapbar[hidden]{display:none}
+#tap{background:var(--sing);color:#1a1c28;font-size:20px;font-weight:700;min-height:72px;padding:0 34px;border-radius:36px;touch-action:manipulation}#tap:hover,#tap:active{background:#fff}
+#tapn{font-size:clamp(20px,2.6vw,34px);font-weight:900;margin:0}#tapbar p{margin:0}#tapoff{color:#fff}#tapoff:hover{background:#1730ad}
+@media (max-width:900px){
+  body{grid-template:"head" auto "stage" clamp(120px,24vh,230px) "time" auto "list" minmax(0,1fr)/minmax(0,1fr)}
+  #listbox{border:0}#stage{padding:12px 16px 12px}#knext{display:none}#demo{padding:5px 16px;line-height:1.35}#stage:has(#demo:not([hidden])){justify-content:flex-start}
+  #ksrc{font-size:clamp(21px,4.2vw,34px)}#kzh{margin-top:.2em}
+  #time{border-bottom:1px solid var(--line);border-top:0}#wave{height:104px}#rows{padding-bottom:30vh}#msg{bottom:20px}
+}
+@media (max-width:560px){.head b{display:none}.head,.bar,.trans{padding-inline:10px}.row{padding-inline:12px;grid-template-columns:62px minmax(0,1fr) auto}#find{flex-basis:100%}#title{margin-inline:0}#all{height:20px}#wave{height:92px}.bar button{padding:0 9px;flex:1 1 40%}}
+</style>
+<section id="time" aria-label="播放與波形">
+  <div class="trans">
+    <button class="main" id="play" aria-label="播放" title="播放／暫停（空白鍵）"></button>
+    <span id="clock">0:00.0</span>
+    <button class="line" id="loop" aria-pressed="false" title="重複播放選到的這句（L）">重複這句</button>
+    <select id="rate" aria-label="播放速度"><option value="0.5">0.5 倍速</option><option value="0.75">0.75 倍速</option><option value="1" selected>原速</option><option value="1.25">1.25 倍速</option></select>
+    <button class="line" id="tapon" title="邊聽邊按，一句一下">跟著打點</button>
+    <button class="ico push" id="zout" aria-label="波形縮小" title="波形縮小"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <button class="ico" id="zin" aria-label="波形放大" title="波形放大"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+    <button class="ico" id="help" aria-label="快捷鍵" title="快捷鍵">?</button>
+  </div>
+  <canvas id="all" aria-label="整首總覽，點一下跳到該處"></canvas>
+  <canvas id="wave" aria-label="波形，可拖動每句的開頭與結尾"></canvas>
+</section>
+
+<div id="msg" role="status" hidden><span></span><button hidden></button></div>
+<div id="recbar" hidden><span id="rectx" role="status"></span><button id="recstop">停止錄音</button></div>
+<div id="drop" hidden>放開就開啟</div>
+
+<style>
+dialog{border:0;border-radius:16px;padding:22px;width:min(560px,94vw);max-height:90vh;overflow:auto;background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line),0 24px 70px #0006}dialog::backdrop{background:#0b0e1f99}
+dialog h2{margin:0 0 6px;font-size:22px;line-height:1.3}dialog h3{margin:18px 0 6px;font-size:16px}dialog p{margin:4px 0;color:var(--dim);font-size:14px}
+dialog textarea{width:100%;min-height:110px}dialog .r{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}dialog .end{justify-content:flex-end;margin-top:20px}
+dialog dl{display:grid;grid-template-columns:auto 1fr;gap:7px 18px;margin:12px 0}dialog dt{font-weight:700}dialog dd{margin:0}
+progress{width:100%;height:10px;margin:10px 0;accent-color:var(--blue)}#recbar{position:fixed;top:0;left:0;right:0;z-index:8;background:var(--sing);color:#1a1c28;display:flex;justify-content:center;align-items:center;gap:16px;padding:8px;font-weight:700}#recbar[hidden]{display:none}#recbar button{background:#1a1c28;color:#fff}
+#warnx{color:var(--warn);font-weight:500}#preview{white-space:pre-wrap;background:var(--soft);border-radius:8px;padding:12px;max-height:190px;overflow:auto;font-size:14px;margin:10px 0 0;font-family:inherit;user-select:text;-webkit-user-select:text}
+</style>
+<dialog id="dopen"><h2>開啟影音和字幕</h2><p>影音只在這台裝置上讀取，不會上傳。也可以直接把檔案拖進來。</p>
+  <h3>影片或歌曲</h3><div class="r"><button class="line" id="pickm">選擇影音檔</button><span id="mname"></span></div>
+  <div id="recbox"><p>只有 YouTube 連結時，可以錄分頁的聲音：先按開始錄音，選那個分頁並打開「同時分享分頁音訊」，再從頭播放影片。</p><div class="r"><button class="line" id="rec">開始錄音</button></div></div>
+  <h3>字幕或歌詞</h3><div class="r"><button class="line" id="picks">選擇 SRT、VTT、LRC、TXT</button></div>
+  <div class="r"><textarea id="paste" aria-label="貼上字幕或歌詞" placeholder="或貼在這裡。沒有時間也可以：一行原文、一行中文，之後再對時間。"></textarea></div>
+  <div class="r end"><button id="blank">清空，從頭開始</button><button data-x>關閉</button><button class="main" id="usepaste">使用貼上的內容</button></div>
+</dialog>
+<dialog id="dexp"><h2>匯出字幕</h2><p id="warnx"></p>
+  <div class="r"><select id="xtype" aria-label="格式"><option value="srt">SRT（最通用）</option><option value="vtt">VTT（網頁影片）</option><option value="lrc">LRC（音樂播放器）</option></select>
+  <select id="xbody" aria-label="內容"><option value="both">原文和中文</option><option value="zh">只有中文</option><option value="src">只有原文</option></select></div>
+  <pre id="preview"></pre>
+  <div class="r end"><button data-x>關閉</button><button class="line" id="copy">複製</button><button class="main" id="save" hidden>下載檔案</button></div>
+</dialog>
+<dialog id="dall"><h2>整份處理</h2>
+  <h3>時間整段偏掉</h3><p>只要知道某一句什麼時候唱，用那句的「現在唱到這句」會更快。</p>
+  <div class="r"><select id="shall" aria-label="移動範圍"><option value="after">選到的這句和之後</option><option value="all">整份</option></select><button class="line" data-sh="-0.5">提早 0.5 秒</button><button class="line" data-sh="-0.1">提早 0.1 秒</button><button class="line" data-sh="0.1">延後 0.1 秒</button><button class="line" data-sh="0.5">延後 0.5 秒</button></div>
+  <h3>有幾句沒有時間</h3><p>依字數分配到前後兩句之間，並標成「估算」等你確認。</p><div class="r"><button class="line" id="fill">先估一個時間</button><button class="line" id="sort">依時間排序</button><button class="line" id="drop0">移除沒唱到的歌詞</button></div>
+  <div id="aibox" hidden><h3>缺中文</h3><p>把整首原文交給 Claude，參考上下文只補沒有中文的句子。會用到你的 Claude 用量，結果標成機器草稿。</p>
+  <div class="r"><textarea id="gloss" aria-label="專有名詞對照" placeholder="固定譯名，一行一個，例如：常闇トワ＝常闇永遠"></textarea></div><div class="r"><button class="main" id="ai">補上缺少的中文</button></div></div>
+  <div class="r end"><button data-x>關閉</button></div>
+</dialog>
+<dialog id="dauto"><h2>正在聽這首歌</h2><p id="autx" role="status"></p><progress id="aubar" max="1" value="0" aria-label="進度"></progress><p>全部在這台電腦上處理，聲音不會上傳。已確認的句子不會被移動。</p><div class="r end"><button id="austop">停止</button><button class="main" id="auhide">先去做別的</button></div></dialog>
+<dialog id="dlocal"><h2>這個功能要用下載版</h2><p>自動對時間需要下載 123 MB 的聲音模型，這個網頁不允許。請解壓縮下載版，用 Chrome 或 Edge 開啟裡面的 index.html。</p><p>在這裡仍然可以用「現在唱到這句」：對準兩三句，其他句子就會跟上。</p><div class="r end"><button class="main" data-x>知道了</button></div></dialog>
+<dialog id="dkey"><h2>快捷鍵</h2><dl><dt>空白鍵</dt><dd>播放或暫停</dd><dt>A</dt><dd>現在唱到這句，其他句子跟著調整</dd><dt>↑ ↓</dt><dd>上一句、下一句</dd><dt>← →</dt><dd>倒退、前進 2 秒</dd><dt>[ ]</dt><dd>把現在設成這句的開頭、結尾</dd><dt>, .</dt><dd>這句提早、延後 0.05 秒</dd><dt>S</dt><dd>開頭貼齊最近的聲音起點</dd><dt>L</dt><dd>重複播放這句</dd><dt>Enter</dt><dd>確認這句，跳到下一句（打字時用 Ctrl+Enter）</dd><dt>Ctrl+Z</dt><dd>還原</dd></dl><p>波形可以直接拖：拉兩端改起訖，拉中間整句移動。滾輪左右移動，Ctrl＋滾輪縮放。</p><div class="r end"><button class="main" data-x>知道了</button></div></dialog>
+<input type="file" id="fm" accept="audio/*,video/*,.m4a,.webm,.mkv" hidden><input type="file" id="fs" accept=".srt,.vtt,.lrc,.txt,text/plain" hidden>
+<audio id="audio" hidden></audio>
+
+<script src="core.js"></script>
+<script src="align.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

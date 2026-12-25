@@ -1,0 +1,34 @@
+const test=require('node:test'),a=require('node:assert/strict'),A=require('./align.js');
+const ph=t=>A.kanaPhones(t).join(' ');
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+// 假的聲音：依序唱出 seq 裡的句子，正確音素只有 acc 的機率被聽對
+function sing(seq,{acc=.75,gap=40}={}){const fr=[];const push=(k,p)=>{const r=new Float32Array(47).fill(-6);r[k]=p;for(let i=0;i<3;i++)r[4+Math.floor(rnd()*40)]=rnd()*2;fr.push(r)};const at=[];for(const v of seq){for(let i=0;i<gap;i++)push(0,5);at.push(fr.length*.02);for(const k of v){push(rnd()<acc?k:4+Math.floor(rnd()*41),4);push(0,5);push(0,5)}}for(let i=0;i<gap;i++)push(0,5);const d=new Float32Array(fr.length*47);fr.forEach((r,i)=>d.set(r,i*47));return{em:{data:d,frames:fr.length,step:.02,offset:0},at}}
+const L=['よあけのえきできみをまってる','しろいいきだけそらにほどけた','いえなかったことばが','はしれはしれかぜになるまで','このこえがとどくまで','きみのなまえをよぶから','もういちどわらってみせて','さよならはいわないで'].map(t=>({variants:[A.kanaPhones(t).map(x=>A.ID[x])]}));
+const v=i=>L[i].variants[0];
+test('讀音轉音素',()=>{a.equal(ph('きょう'),'ky o u');a.equal(ph('ファイト'),'f a i t o');a.equal(ph('ティー'),'t i i');a.equal(ph('ウィ'),'w i');a.equal(ph('ねぇ'),'n e e');a.equal(ph('シェア'),'sh e a');a.equal(ph('クァ'),'kw a');a.equal(ph('ずっと'),'z u t o');a.equal(ph('デュエット'),'dy u e t o');a.equal(ph('チュ'),'ch u');a.equal(ph('ヴァ'),'v a');for(const x of ph('てゅふゅゔゅぢゃゐゑをんー').split(' '))a.ok(A.ID[x]>3,x)});
+test('讀不出來的字不會讓整句作廢；括號讀音優先',()=>{const w=t=>[...t].map(c=>({surface:c,reading:/[\u3040-\u30ff]/.test(c)?c:''}));const r=A.lineVariants('龘のそら',w);a.ok(r.variants.length);a.deepEqual(r.unread,['龘']);const q=A.lineVariants('宇宙(そら)へ',w);a.equal(q.variants[0].map(i=>A.V[i]).join(' ').startsWith('s o r a'),true)});
+test('完全相符',()=>{const s=sing([0,1,2,3,4,5,6,7].map(v)),r=A.alignAll(s.em,L);a.deepEqual(r.hits.map(h=>h.i),[0,1,2,3,4,5,6,7]);r.hits.forEach((h,k)=>a.ok(Math.abs(h.s-s.at[k])<.25,h.s+' '+s.at[k]))});
+test('歌詞多了沒唱的句子：只略過那幾句，其他不受影響',()=>{const q=[0,1,4,5,7],s=sing(q.map(v)),r=A.alignAll(s.em,L);a.deepEqual(r.hits.map(h=>h.i),q);a.deepEqual(r.missed,[2,3,6]);r.hits.forEach((h,k)=>a.ok(Math.abs(h.s-s.at[k])<.25))});
+test('歌詞只寫一次、歌裡唱兩次的副歌',()=>{const q=[0,1,3,4,5,3,4,6],s=sing(q.map(v),{acc:.88}),r=A.alignAll(s.em,L);a.deepEqual(r.hits.map(h=>h.i),q);a.deepEqual(r.missed,[2,7])});
+test('歌裡有歌詞沒寫的段落',()=>{const x=A.kanaPhones('ぜんぜんちがうせりふをここでしゃべっています').map(z=>A.ID[z]),s=sing([v(0),x,x,v(1),v(2)]),r=A.alignAll(s.em,L.slice(0,3));a.deepEqual(r.hits.map(h=>h.i),[0,1,2]);a.ok(Math.abs(r.hits[1].s-s.at[3])<.25)});
+test('整首拿錯歌詞：不會硬配',()=>{const O=['まつりのよるにひがともる','たいこのおとがきこえるよ','やたいのあかりとりんごあめ','ゆかたのそでをつかんでた'].map(t=>({variants:[A.kanaPhones(t).map(x=>A.ID[x])]}));const s=sing([0,1,2,3,4,5].map(v)),r=A.alignAll(s.em,O);a.ok(r.hits.length<=1,JSON.stringify(r.hits))});
+test('釘住的句子不會被移動，也不會被跨越',()=>{const s=sing([0,1,2,3].map(v)),r=A.alignAll(s.em,L.slice(0,4),[{i:2,s:s.at[2]+.4,e:s.at[2]+1.2}]);const h=r.hits.find(h=>h.i===2);a.equal(h.s,s.at[2]+.4);a.deepEqual(r.hits.map(h=>h.i),[0,1,2,3])});
+test('兩種讀音會選到有唱的那個',()=>{const l=[{variants:['あすになればわかる','あしたになればわかる'].map(t=>A.kanaPhones(t).map(x=>A.ID[x]))}],s=sing([l[0].variants[1]],{acc:.95}),r=A.alignAll(s.em,l);a.equal(r.hits[0].k,1)});
+
+const wt=L.map(l=>l.variants[0].length);
+test('整理：沒聽清楚的句子會排進空檔並標記，不會整份放棄',()=>{const r=A.settle({hits:[{i:0,s:2,e:5,gain:2,good:.9,gap:0,n:20},{i:3,s:14,e:17,gain:2,good:.9,gap:0,n:20}]},wt.slice(0,4),null,20);a.deepEqual(r.rows.map(x=>x.i+x.how),['0sure','1guess','2guess','3sure']);for(let k=1;k<4;k++)a.ok(r.rows[k].s>=r.rows[k-1].s+.3&&r.rows[k].s>=r.rows[k-1].e-.001,JSON.stringify(r.rows));});
+test('整理：中間沒有空間就是沒唱',()=>{const r=A.settle({hits:[{i:0,s:2,e:5,gain:2,good:.9,gap:0,n:20},{i:3,s:5.3,e:8,gain:2,good:.9,gap:0,n:20}]},wt.slice(0,4),null,9);a.deepEqual(r.absent,[1,2])});
+test('整理：原本就有時間時，用它推算漏掉的句子（整份慢 10 秒也沒關係）',()=>{const old=[{s:12},{s:19},{s:21},{s:24}],r=A.settle({hits:[{i:0,s:2,e:5,gain:2,good:.9,gap:0,n:20},{i:3,s:14,e:17,gain:2,good:.9,gap:0,n:20}]},wt.slice(0,4),old,20);a.deepEqual(r.rows.map(x=>Math.round(x.s)),[2,9,11,14])});
+test('整理：弱而且位置不合理的配對會被丟掉',()=>{const r=A.settle({hits:[{i:0,s:2,e:5,gain:2,good:.9,gap:0,n:20},{i:1,s:27,e:29,gain:.6,good:.65,gap:0,n:20},{i:3,s:30,e:33,gain:2,good:.9,gap:0,n:20}]},wt.slice(0,4),null,40);a.equal(r.rows.find(x=>x.i===1).how,'guess')});
+
+test('整理：估時間時會跳過間奏',()=>{const v=new Float32Array(2000);for(let k=0;k<2000;k++)if(k<350||k>1500)v[k]=.3;const r=A.settle({hits:[{i:0,s:2,e:5,gain:2,good:.9,gap:0,n:20},{i:3,s:38,e:39.5,gain:2,good:.9,gap:0,n:20}]},wt.slice(0,4),null,40,{voice:{v,step:.02,offset:0}});const g=r.rows.filter(x=>x.how==='guess');a.equal(g.length,2);g.forEach(x=>a.ok(x.s<7.1||x.s>29.9,JSON.stringify(g)))});
+
+test('一樣的副歌會標成第一次、第二次，不會說成重唱',()=>{const l=[0,3,4,1,3,4,2].map(i=>L[i]),s=sing([0,3,4,1,3,4,2].map(v),{acc:.9}),r=A.alignAll(s.em,l);a.deepEqual(r.hits.map(h=>h.i),[0,1,2,3,4,5,6]);a.deepEqual(A.relabel([{i:0},{i:4},{i:5},{i:3},{i:1},{i:2}],l).map(h=>h.i),[0,1,2,3,4,5])});
+test('副歌只寫一次、唱完回到很前面的主歌也接得回去',()=>{const q=[0,1,2,3,4,5,0,1,2,6],s=sing(q.map(v),{acc:.9}),r=A.alignAll(s.em,L);a.deepEqual(r.hits.map(h=>h.i),q)});
+
+test('整理：歌詞檔本來有時間時，沒把握又對不上節奏的配對不採用',()=>{const old=[0,10,20,30,40].map(s=>({s:s+7})),w=[20,20,20,20,20],r=A.settle({hits:[{i:0,s:0,e:3,gain:2,good:.9,gap:0,n:20},{i:2,s:20,e:23,gain:2,good:.9,gap:0,n:20},{i:3,s:27.5,e:30,gain:.6,good:.65,gap:0,n:20}]},w,old,50);a.deepEqual(r.rows.map(x=>Math.round(x.s)+x.how[0]),['0s','10g','20s','30g','40g'])});
+
+test('第二輪：聽不清楚的句子在兩個確定句之間逐句定位',()=>{const s=sing([0,1,2,3,4].map(v),{acc:.95});const h=[{i:0,s:s.at[0],e:s.at[1]-.8,gain:2,good:.9,gap:0,n:20},{i:4,s:s.at[4],e:s.at[4]+1.5,gain:2,good:.9,gap:0,n:20}];const f=A.forcer([s.em,s.em],L),r=A.settle({hits:h},wt,null,s.em.frames*.02,{force:f});for(const k of[1,2,3]){const x=r.rows.find(x=>x.i===k);a.equal(x.how,'soft');a.ok(Math.abs(x.s-s.at[k])<.3,JSON.stringify(x))}});
+test('第二輪：幾次聆聽位置不一致就只算估計',()=>{const s=sing([0,1,2,3].map(v),{acc:.95}),z=sing([5,5,5,5,5].map(v));const n=s.em.frames,d=new Float32Array(n*47).fill(-20);for(let t=0;t<n;t++)d[t*47]=0;const quiet={...s.em,data:d};const noise={...s.em,data:z.em.data.slice(0,n*47)};if(noise.data.length<n*47)return;const h=[{i:0,s:s.at[0],e:s.at[1]-.8,gain:2,good:.9,gap:0,n:20},{i:3,s:s.at[3],e:s.at[3]+1.5,gain:2,good:.9,gap:0,n:20}];const r=A.settle({hits:h},wt.slice(0,4),null,n*.02,{force:A.forcer([quiet,noise],L.slice(0,4))});a.ok(r.rows.filter(x=>x.how==='guess').length>=1||r.absent.length)});
+
+test('短版歌曲：結尾還有唱的那句要留著，後面沒唱的才標沒唱',()=>{const s=sing([0,1,2].map(v),{acc:.95});const h=[{i:0,s:s.at[0],e:s.at[1]-.8,gain:2,good:.9,gap:0,n:20},{i:1,s:s.at[1],e:s.at[2]-.8,gain:2,good:.9,gap:0,n:20}];const r=A.settle({hits:h},wt,null,s.em.frames*.02,{voice:A.voiceOf(s.em),force:A.forcer([s.em,s.em],L)});a.ok(r.rows.some(x=>x.i===2&&Math.abs(x.s-s.at[2])<.4),JSON.stringify(r));for(const i of[4,5,6,7])a.ok(r.absent.includes(i))});

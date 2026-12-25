@@ -1,0 +1,192 @@
+/* Kotoba 校對核心：純函式，不碰畫面。時間一律是秒；s / e 為 null 代表「還沒有時間」。
+   一句 = { id, s, e, src, zh, ok, est, mt }
+   ok：使用者確認過　est：時間是估算的　mt：中文是機器草稿 */
+const Core = (() => {
+  const KANA = /[\u3040-\u30ff\uff66-\uff9f]/, HANGUL = /[\uac00-\ud7af\u1100-\u11ff]/, HAN = /[\u3400-\u9fff]/;
+  const isForeign = t => KANA.test(t) || HANGUL.test(t);
+  const isHanOnly = t => HAN.test(t) && !isForeign(t);
+  let n = 0;
+  const cue = (s, e, src, zh, more) => ({ id: 'c' + Date.now().toString(36) + (n++), s, e, src: src || '', zh: zh || '', ok: false, est: false, mt: false, ...more });
+  const r3 = x => Math.round(x * 1000) / 1000;
+  const timed = c => c.s != null && c.e != null;
+
+  function parseTime(t) {
+    const p = String(t).trim().replace(',', '.').split(':').map(Number);
+    if (!p.length || p.some(Number.isNaN)) return null;
+    return p.reduce((a, b) => a * 60 + b, 0);
+  }
+  function fmt(t, sep = '.', digits = 3, hours = true) {
+    const k = 10 ** digits; let u = Math.round(Math.max(0, t) * k);
+    const f = String(u % k).padStart(digits, '0'); u = Math.floor(u / k);
+    const p = x => String(x).padStart(2, '0');
+    return hours ? `${p(Math.floor(u / 3600))}:${p(Math.floor(u / 60) % 60)}:${p(u % 60)}${sep}${f}` : `${p(Math.floor(u / 60))}:${p(u % 60)}${sep}${f}`;
+  }
+  const clean = t => t.replace(/<[^>]+>/g, '').replace(/\{\\[^}]*\}/g, '').trim();
+
+  // 一句裡有兩行時，判斷哪行是原文、哪行是中文
+  function splitPair(lines, zhFile) {
+    const l = lines.map(clean).filter(Boolean);
+    if (!l.length) return ['', ''];
+    if (l.length === 1) return zhFile ? ['', l[0]] : [l[0], ''];
+    const f = l.filter(isForeign), h = l.filter(isHanOnly);
+    if (f.length && h.length) return [l.filter(x => !isHanOnly(x)).join(' '), h.join(' ')];
+    if (!f.length && h.length === 1) return [l.filter(x => x !== h[0]).join(' '), h[0]];
+    if (h.length === l.length && l.length === 2) return zhFile ? ['', l.join(' ')] : [l[0], l[1]];
+    return zhFile ? ['', l.join(' ')] : [l.join(' '), ''];
+  }
+  const zhOnly = all => { const t = all.filter(Boolean); return t.length > 0 && !t.some(isForeign) && t.filter(isHanOnly).length / t.length > .6; };
+
+  function parseBlocks(text) {
+    const L = text.split('\n'), out = [];
+    for (let i = 0; i < L.length; i++) {
+      const m = L[i].match(/^\s*([\d:.,]+)\s*-->\s*([\d:.,]+)/); if (!m) continue;
+      const body = [];
+      while (i + 1 < L.length && L[i + 1].trim() && !L[i + 1].includes('-->')) body.push(L[++i]);
+      if (i + 1 < L.length && L[i + 1].includes('-->') && /^\d+$/.test((body.at(-1) || '').trim())) body.pop();
+      const s = parseTime(m[1]), e = parseTime(m[2]);
+      if (s != null && e != null && body.some(x => clean(x))) out.push({ s, e: Math.max(e, s + .05), body });
+    }
+    const zf = zhOnly(out.flatMap(b => b.body.map(clean)));
+    return out.map(b => cue(r3(b.s), r3(b.e), ...splitPair(b.body, zf)));
+  }
+  function parseLrc(text) {
+    const at = new Map(); let off = 0;
+    const o = text.match(/\[offset:\s*([+-]?\d+)\]/i); if (o) off = -o[1] / 1000;
+    for (const line of text.split('\n')) {
+      const tags = [...line.matchAll(/\[(\d+:\d+(?:[.:]\d+)?)\]/g)]; if (!tags.length) continue;
+      const body = clean(line.replace(/\[[^\]]*\]/g, ''));
+      for (const t of tags) {
+        const s = r3(Math.max(0, parseTime(t[1].replace(/^(\d+:\d+):/, '$1.')) + off));
+        if (!at.has(s)) at.set(s, []); if (body) at.get(s).push(body);
+      }
+    }
+    const k = [...at.keys()].sort((a, b) => a - b), zf = zhOnly([...at.values()].flat());
+    for (const s of k) at.set(s, tidyLines(at.get(s)));
+    return k.map((s, i) => at.get(s).length ? cue(s, r3(Math.min(i + 1 < k.length ? k[i + 1] : s + 5, s + 10)), ...splitPair(at.get(s), zf)) : null).filter(Boolean);
+  }
+  // 網路歌詞常夾帶不會被唱出來的東西：作詞作曲、段落標籤、網址、羅馬拼音
+  const CREDIT = /^[【\[(（]?\s*((?:作詞|作曲|編曲)(?:\s*[・、&/／,，]?\s*(?:作詞|作曲|編曲))*|詞曲|詞|曲|歌|唄|原唱|翻唱|演唱|歌手|專輯|翻譯|翻译|中譯|中文翻譯|中文歌詞|日文歌詞|日文|中文|羅馬拼音|羅馬音|譯者|校對|來源|出處|轉載|轉自|lyrics?|music|vocals?|arrange(?:ment)?|composer|composed by|lyricist|translat(?:ion|or|ed by)|source|singer|artist|title|歌名|曲名)\s*[】\])）]?\s*([:：／/=＝]|by\b|$)/i;
+  const SECTION = /^[\[【(（<＜]?\s*(verse|chorus|bridge|intro|outro|hook|pre-?chorus|interlude|refrain|rap|repeat|instrumental|間奏|前奏|尾奏|副歌|主歌|導歌|くりかえし|繰り返し|※?\s*(くりかえし|繰り返し|repeat))\s*\d*\s*(:|：|[x×]\s*\d+)?\s*[\]】)）>＞]?$/i;
+  const ROMA = /^(?:(?:[kgsztdnhbpmyrwfjvl]|sh|ch|ts|ky|gy|sy|zy|ty|ny|hy|by|py|my|ry|dz|dj|kk|tt|ss|pp|ssh|tch|cch|kky|ppy)?(?:[aiueoāīūēō]|n(?![aiueoy])|m(?=[bp]))+)+$/i;
+  const isRomaji = t => { const w = t.toLowerCase().replace(/[^a-zāīūēō\s'-]/g, ' ').replace(/['-]/g, '').split(/\s+/).filter(Boolean); return w.length > 1 && /^[\x20-\x7eāīūēōĀĪŪĒŌ’‘“”…]+$/.test(t) && w.filter(x => ROMA.test(x)).length / w.length > .85; };
+  const isNoise = t => CREDIT.test(t) || SECTION.test(t) || /^(https?:|www\.)/i.test(t) || !/[\p{L}\p{N}]/u.test(t);
+  function tidyLines(lines) {
+    const L = lines.map(x => x.replace(/[\u200b\ufeff]/g, '').replace(/\u3000+/g, ' ').trim()).filter(x => x && !isNoise(x)), ja = L.some(isForeign);
+    return L.filter((x, i) => !(ja && isRomaji(x) && (isForeign(L[i - 1] || '') || isForeign(L[i + 1] || '') || isRomaji(L[i - 1] || '') || (isHanOnly(L[i - 1] || '') && isForeign(L[i - 2] || '')))));
+  }
+  function parsePlain(text) {
+    const L = tidyLines(text.split('\n')); if (!L.length) return [];
+    if (L.some(x => x.includes('\t'))) return L.map(x => { const [a, ...b] = x.split('\t'); return cue(null, null, a.trim(), b.join(' ').trim()); });
+    if (zhOnly(L)) return L.map(x => cue(null, null, '', x));
+    // 整段原文之後接整段中文
+    const cut = L.findIndex((x, i) => i && L.slice(i).every(y => !isForeign(y)) && isHanOnly(x) && L.slice(0, i).filter(isHanOnly).length <= i * .15);
+    if (cut > 2 && cut === L.length - cut) return L.slice(0, cut).map((x, i) => cue(null, null, x, L[cut + i]));
+    const paired = L.filter(isHanOnly).length / L.length >= .3, out = [];
+    for (let i = 0; i < L.length; i++) {
+      if (paired && i + 1 < L.length && isHanOnly(L[i + 1])) { out.push(cue(null, null, L[i], L[i + 1])); i++; }
+      else out.push(cue(null, null, L[i], ''));
+    }
+    return out;
+  }
+  function parse(text) {
+    text = String(text).replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
+    if (/-->/.test(text)) return parseBlocks(text);
+    if (/\[\d+:\d+/.test(text)) return parseLrc(text);
+    return parsePlain(text);
+  }
+
+  const LABEL = { absent: '這首歌好像沒唱這句', soft: '時間不太確定，請聽一次', lost: '還沒有時間', order: '順序在前一句之前', overlap: '和前一句重疊', short: '顯示不到 0.5 秒', fast: '字太多，來不及讀', est: '時間是估算的', nozh: '缺中文' };
+  function issues(cues, i) {
+    const c = cues[i], out = [];
+    if (!timed(c)) out.push(c.absent ? 'absent' : 'lost');
+    else {
+      let p = i - 1; while (p >= 0 && !timed(cues[p])) p--;
+      if (p >= 0) { if (c.s < cues[p].s - .001) out.push('order'); else if (c.s < cues[p].e - .02) out.push('overlap'); }
+      const d = c.e - c.s;
+      if (d < .5) out.push('short'); else if (c.zh.replace(/\s/g, '').length / d > 10) out.push('fast');
+      if (c.est) out.push('est'); if (c.soft) out.push('soft');
+    }
+    if (!c.zh.trim()) out.push('nozh');
+    return out;
+  }
+
+  // 平移：one 只動這句、after 這句和之後、all 全部。時間不會小於 0
+  function shift(cues, i, d, scope) {
+    const hit = (c, j) => timed(c) && (scope === 'all' || (scope === 'after' ? j >= i : j === i));
+    const min = Math.min(...cues.filter(hit).map(c => c.s)); if (!Number.isFinite(min)) return cues;
+    d = Math.max(d, -min);
+    return cues.map((c, j) => hit(c, j) ? { ...c, s: r3(c.s + d), e: r3(c.e + d), est: scope === 'one' ? false : c.est } : c);
+  }
+
+  /* 「現在唱到第 i 句」：把這句釘在 t，前後沒確認過的句子跟著調整。
+     兩邊都有確認過的句子時按比例伸縮，只有一邊時整段平移；確認過的句子永遠不動 */
+  function pin(cues, i, t) {
+    const c = cues[i], out = cues.map(x => ({ ...x })); t = Math.max(0, t);
+    if (!timed(c)) { const n = cues.slice(i + 1).find(timed), len = Math.min(5, Math.max(1.2, (c.src || c.zh).length * .25)); Object.assign(out[i], { s: r3(t), e: r3(n && n.s > t + .4 ? Math.min(t + len, n.s - .03) : t + len) }); }
+    else {
+      let a = i - 1, b = i + 1; while (a >= 0 && !(cues[a].ok && timed(cues[a]))) a--; while (b < cues.length && !(cues[b].ok && timed(cues[b]))) b++;
+      const A = cues[a], B = cues[b], d = t - c.s;
+      const left = x => A && c.s > A.s && t > A.s ? A.s + (x - A.s) * (t - A.s) / (c.s - A.s) : x + d, right = x => B && B.s > c.s && B.s > t ? B.s - (B.s - x) * (B.s - t) / (B.s - c.s) : x + d;
+      for (let k = Math.max(0, a + 1); k < Math.min(cues.length, b); k++) { const x = cues[k]; if (!timed(x)) continue; if (k === i) { out[k].s = r3(t); out[k].e = r3(Math.max(t + .3, right(x.e))); continue; } const f = k < i ? left : right, s = f(x.s), e = f(x.e); if (e <= .05) { out[k].s = out[k].e = null; continue; } out[k].s = r3(Math.max(0, s)); out[k].e = r3(Math.max(Math.max(0, s) + .1, e)); }
+      const p = out[i - 1]; if (p && timed(p) && p.e > t && p.s < t - .1) p.e = r3(t - .03);
+    }
+    Object.assign(out[i], { ok: true, est: false, soft: false, absent: false }); return out;
+  }
+  // 依時間排好；沒有時間的句子跟著它原本的前一句
+  function sortCues(cues) { let last = -1; const k = cues.map((c, i) => { if (timed(c)) last = c.s; return [timed(c) ? c.s : last, timed(c) ? 0 : 1, i]; }); return cues.map((_, i) => i).sort((a, b) => k[a][0] - k[b][0] || k[a][1] - k[b][1] || a - b).map(i => cues[i]); }
+
+  /* 把自動對時間的結果（align.js 的 settle）變成字幕。重複唱的段落會多出一份；沒唱的留著、標出來 */
+  function applyAlign(cues, map, res) {
+    const used = new Set(), out = []; const flag = h => ({ ok: h === 'pin', est: h === 'guess', soft: h === 'soft', absent: false });
+    for (const r of res.rows) { const i = map[r.i], c = cues[i], own = !used.has(i) && c.ok && timed(c), x = own ? { ...c } : { ...c, s: r.s, e: r.e, ...flag(r.how) }; if (used.has(i)) { Object.assign(x, cue(r.s, r.e, c.src, c.zh, { mt: c.mt, ...flag(r.how) })); x.again = true; } used.add(i); out.push(x); }
+    cues.forEach((c, i) => { if (used.has(i)) return; let at = 0; for (let k = i - 1; k >= 0; k--) { const j = out.findIndex(x => x.id === cues[k].id); if (j >= 0) { at = j + 1; break; } } out.splice(at, 0, { ...c, s: null, e: null, ok: false, est: false, soft: false, absent: map.includes(i) }); });
+    return out;
+  }
+
+  // 把夾在兩句之間、沒有時間的句子，依字數分配到空檔裡（標成估算，等人確認）
+  function fillGaps(cues, duration) {
+    const out = cues.map(c => ({ ...c })); let filled = 0, skipped = 0;
+    for (let i = 0; i < out.length; i++) {
+      if (timed(out[i])) continue;
+      let j = i; while (j < out.length && !timed(out[j])) j++;
+      const from = i ? out[i - 1].e : 0, to = j < out.length ? out[j].s : duration, run = out.slice(i, j);
+      const w = run.map(c => Math.max(2, (c.src || c.zh).replace(/\s/g, '').length)), sum = w.reduce((a, b) => a + b, 0), gap = .08;
+      const room = (to ?? 0) - from - gap * (run.length + 1);
+      if (room / run.length < .5) skipped += run.length;
+      else { let t = from + gap; run.forEach((c, k) => { const d = room * w[k] / sum; c.s = r3(t); c.e = r3(t + Math.min(d, 7)); c.est = true; c.ok = false; t += d + gap; filled++; }); }
+      i = j - 1;
+    }
+    return { cues: out, filled, skipped };
+  }
+
+  // 音量包絡（每秒 rate 格）裡，離 t 最近且最明顯的「突然變大聲」
+  function onset(env, rate, t, reach = .8) {
+    const mean = (a, b) => { a = Math.max(0, Math.round(a)); b = Math.min(env.length, Math.round(b)); let s = 0; for (let i = a; i < b; i++) s += env[i]; return b > a ? s / (b - a) : 0; };
+    const c = t * rate, w = reach * rate; let best = null, score = 0;
+    for (let i = Math.max(1, Math.round(c - w)); i <= Math.min(env.length - 2, c + w); i++) {
+      const rise = mean(i, i + .09 * rate) - mean(i - .14 * rate, i), v = rise * (1 - .5 * Math.abs(i - c) / w);
+      if (v > score) { score = v; best = i; }
+    }
+    return best != null && score > .03 ? r3(best / rate) : null;
+  }
+
+  function split(c, at) {
+    const f = Math.min(.9, Math.max(.1, timed(c) ? (at - c.s) / (c.e - c.s) : .5));
+    const cut = t => { if (!t) return ['', '']; const sp = [...t.matchAll(/[\s、，。]+/g)].map(m => m.index + m[0].length).filter(x => x < t.length); const want = t.length * f;
+      const k = sp.length ? sp.reduce((a, b) => Math.abs(b - want) < Math.abs(a - want) ? b : a) : Math.max(1, Math.round(want)); return [t.slice(0, k).trim(), t.slice(k).trim()]; };
+    const [a1, a2] = cut(c.src), [b1, b2] = cut(c.zh), m = timed(c) ? r3(c.s + (c.e - c.s) * f) : null;
+    return [{ ...c, e: m, src: a1, zh: b1, ok: false }, cue(m, c.e, a2, b2, { mt: c.mt })];
+  }
+  const merge = (a, b) => ({ ...a, s: timed(a) ? a.s : b.s, e: timed(b) ? b.e : a.e, src: [a.src, b.src].filter(Boolean).join(' '), zh: [a.zh, b.zh].filter(Boolean).join(' '), ok: false, mt: a.mt || b.mt });
+
+  function exportAs(cues, type, content) {
+    const body = c => (content === 'zh' ? [c.zh || c.src] : content === 'src' ? [c.src || c.zh] : [c.src, c.zh]).filter(Boolean);
+    const l = cues.filter(c => timed(c) && body(c).length).sort((a, b) => a.s - b.s);
+    if (type === 'lrc') return l.flatMap((c, i) => { const t = x => `[${fmt(x, '.', 2, false)}]`, end = !l[i + 1] || l[i + 1].s - c.e > 1; return [...body(c).map(x => t(c.s) + x), ...(end ? [t(c.e)] : [])]; }).join('\n') + '\n';
+    const sep = type === 'srt' ? ',' : '.';
+    const b = l.map((c, i) => `${i + 1}\n${fmt(c.s, sep)} --> ${fmt(c.e, sep)}\n${body(c).join('\n')}\n`).join('\n');
+    return type === 'vtt' ? 'WEBVTT\n\n' + b : b;
+  }
+  return { pin, sortCues, applyAlign, tidyLines, isRomaji, cue, parse, parseTime, fmt, timed, issues, LABEL, shift, fillGaps, onset, split, merge, exportAs, r3 };
+})();
+if (typeof module !== 'undefined') module.exports = Core;
