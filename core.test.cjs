@@ -40,3 +40,4 @@ test('聽寫：去掉模型亂編的句子和鬼打牆',()=>{const r=C.tidyDicta
 test('中文行裡有「・」或英文也算中文；雙子音羅馬拼音會去掉',()=>{const c=C.parse('PV：某某\n去って回って　ハートビッグで\nsatte mawatte     ha-to biggu de\n以Heart Big　離去轉動\nブラッディ・グルービー　空いた両手で\nburaddi guru-bi-     aita ryoute de\n用空空如也的雙手　Bloody・Groovy\n困難もいずれ忘れられるはず\nkonnan mo i zu re wasure ra re ru ha zu\n本來總有一天也能忘卻困難');a.equal(c.length,3);a.ok(c.every(x=>x.zh));a.equal(c[1].zh,'用空空如也的雙手 Bloody・Groovy')});
 
 test('網頁的不斷行空格、夾一個「の」的中文後記',()=>{const c=C.parse('去って回って　ハートビッグで\nsatte mawatte\u00a0\u00a0\u00a0 ha-to biggu de\n離去轉動\n困難もいずれ忘れられるはず\nkonnan mo i zu re\u00a0wasure\n本來總有一天也能忘卻困難\n日文沒有很好，中文也沒有很好，如果有任何翻譯上の問題請告訴我');a.equal(c[0].zh,'離去轉動');a.equal(c[1].zh,'本來總有一天也能忘卻困難');a.ok(c.every(x=>!/satte|konnan/.test(x.src)))});
+test('譯者後記不會變成字幕',()=>{const b=[];for(let i=0;i<5;i++)b.push(`夜の駅で${i}ばんめ`,'在夜晚的車站');a.equal(C.parse([...b,'日文沒有很好，中文也沒有很好，還請多多包涵','有任何翻譯上的問題請告知'].join('\n')).length,5);a.equal(C.parse([...b,'永遠','永遠'].join('\n')).length,6)});

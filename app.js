@@ -20,8 +20,9 @@ let saveT; const pack = () => ({ ...S, sel, mediaName });
 function save() { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(pack())); } catch {} }, 300); }
 window.claude?.hot?.snapshot?.(pack);
 
+// 視窗開著時，外面的東西按不到，所以訊息要放進視窗裡
 let noteT; function note(text, label, fn, ms) {
-  const m = $('msg'), b = m.lastElementChild; m.firstElementChild.textContent = text; b.hidden = !label; b.textContent = label || '';
+  const m = $('msg'), b = m.lastElementChild; ([...document.querySelectorAll('dialog[open]')].at(-1) || document.body).append(m); m.firstElementChild.textContent = text; b.hidden = !label; b.textContent = label || '';
   b.onclick = () => { m.hidden = true; fn(); }; m.hidden = false; clearTimeout(noteT); noteT = setTimeout(() => m.hidden = true, ms || (label ? 7000 : 4500));
 }
 
@@ -81,7 +82,7 @@ function snapTo(i) {
   if (t == null || Math.abs(t - c.s) < .02) return note('附近沒有更明顯的聲音起點，這句不動。');
   const d = t - c.s; change(() => { c.s = t; c.e = Math.max(c.e, t + .3); c.est = c.soft = false; yieldPrev(i); }, `開頭${d > 0 ? '延後' : '提早'} ${Math.abs(d).toFixed(2)} 秒。伴奏也可能被當成起點，請聽一次確認。`); reveal(c.s, c.e);
 }
-function confirm1() { const c = S.cues[sel]; if (!c) return; if (!timed(c)) return note('這句還沒有時間，先用「設成現在」或「跟著打點」。'); push(); c.ok = true; c.est = c.soft = false; const n = sel + 1 < S.cues.length ? sel + 1 : sel; sel = n; after(); scrollTo(n); const d = S.cues[n]; if (timed(d) && media.paused) { media.currentTime = d.s; reveal(d.s, d.e); } }
+function confirm1() { const c = S.cues[sel]; if (!c) return; if (!timed(c)) return note('這句還沒有時間，先用「設成現在」或「跟著打點」。'); push(); c.ok = true; c.est = c.soft = c.dict = false; const n = sel + 1 < S.cues.length ? sel + 1 : sel; sel = n; after(); scrollTo(n); const d = S.cues[n]; if (timed(d) && media.paused) { media.currentTime = d.s; reveal(d.s, d.e); } }
 const act = {
   pin: i => { if (!mediaName && !S.demo) return note('先開啟影音檔，播到這句時再按。'); const t = Math.max(0, media.currentTime - (media.paused ? 0 : .12)), n = S.cues.filter((c, k) => k !== i && timed(c) && !c.ok).length; change(() => { S.cues = Core.pin(S.cues, i, t); }, n ? `這句釘在 ${short(t)}，其他沒確認過的句子已跟著調整。` : `這句釘在 ${short(t)}。`); },
   hear: i => { if (i !== sel) select(i); hear(i); }, snap: snapTo, ok: confirm1,
@@ -96,7 +97,7 @@ let typing = null;
 $('rows').addEventListener('input', e => {
   const c = S.cues[sel], k = { esrc: 'src', ezh: 'zh' }[e.target.id]; if (!k) return;
   if (typing !== c.id + k) { push(); typing = c.id + k; $('undo').disabled = false; $('redo').disabled = true; }
-  c[k] = e.target.value.replace(/\n/g, ' '); if (k === 'zh') c.mt = false; else c.ok = false; nowIdx = -2; frame(); save();
+  c[k] = e.target.value.replace(/\n/g, ' '); if (k === 'zh') c.mt = false; else { c.ok = false; c.dict = false; } nowIdx = -2; frame(); save();
 });
 $('rows').addEventListener('focusout', () => typing = null);
 $('rows').addEventListener('change', e => {
@@ -166,7 +167,7 @@ function draw() {
       g.fillStyle = on ? col.blue : col.line; g.fillRect(x, 16, on ? 2 : 1, wh - 16); g.fillRect(x2 - (on ? 2 : 1), 16, on ? 2 : 1, wh - 16);
       if (x2 - x > 24) { g.save(); g.beginPath(); g.rect(x, wh, x2 - x - 6, LBL); g.clip(); g.fillStyle = on ? col.onblue : col.ink; g.font = '13px "Zen Kaku Gothic New","Noto Sans TC",sans-serif'; g.fillText(c.src || c.zh, Math.max(x, 0) + 7, wh + LBL / 2 - 2); g.restore(); } });
     g.fillStyle = col.warn; g.fillRect(X(t) - 1, 0, 2, h);
-    if (!env) { g.fillStyle = col.dim; g.font = '14px "Noto Sans TC",sans-serif'; g.fillText(loading || (mediaName ? '這個檔案讀不出波形，仍可播放和打點。' : '開啟影音檔後，這裡會出現波形。'), 14, 46); } }
+    if (!env) { g.fillStyle = col.dim; g.font = '14px "Noto Sans TC",sans-serif'; g.fillText(loading || (yt ? '錄過這支影片後，這裡會出現波形。' : mediaName ? '這個檔案讀不出波形，仍可播放和打點。' : '開啟影音檔後，這裡會出現波形。'), 14, 46); } }
   { const [g, w, h] = size(A), D = dur || 1; g.clearRect(0, 0, w, h); C.forEach((c, i) => { if (!timed(c)) return; g.fillStyle = problems(i).length ? col.warn : c.ok ? col.blue : col.wave; g.fillRect(c.s / D * w, h / 2 - 3, Math.max(2, (c.e - c.s) / D * w - 1), 6); });
     g.strokeStyle = col.ink; g.lineWidth = 1.5; const x = Math.max(1, view.a / D * w), x2 = Math.min(w - 1, (view.a + view.span) / D * w); g.beginPath(); g.roundRect(x, 3, Math.max(6, x2 - x), h - 6, 5); g.stroke(); g.fillStyle = col.warn; g.fillRect(t / D * w - 1, 0, 2, h); }
 }
@@ -205,25 +206,108 @@ function tap() { const t = media.currentTime, c = S.cues[tapIdx], p = S.cues[tap
 function tapEnd() { tapIdx = -1; $('tapbar').hidden = true; media.pause(); for (let i = 0; i < S.cues.length - 1; i++) { const a = S.cues[i], b = S.cues[i + 1]; if (timed(a) && timed(b) && a.e > b.s && b.s > a.s + .2) a.e = Core.r3(b.s - .03); } after(); note('打點完成。用「貼齊聲音」或拖波形微調。', '還原', undo); }
 $('tapon').onclick = tapStart; $('tap').onclick = tap; $('tapoff').onclick = tapEnd;
 
+/* ---------- YouTube：播放器包成和 <audio> 一樣的介面 ---------- */
+let ytApi = null, yt = null;
+const loadYT = () => ytApi ??= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = () => { ytApi = null; no(Error('YouTube 播放器載入不了，請確認網路或阻擋廣告的外掛。')); }; window.onYouTubeIframeAPIReady = () => ok(window.YT); document.head.append(s); setTimeout(() => no(Error('YouTube 播放器太久沒有回應，請重新整理再試。')), 20000); });
+async function openYT(id) {
+  const YT = await loadYT(); stopMedia(); $('ytbox').innerHTML = '<div id="ytp"></div>'; $('ytbox').hidden = false; $('stage').classList.add('hasyt');
+  return new Promise((ok, no) => {
+    let want = null, until = 0; const m = { yt: id, get currentTime() { return want != null && performance.now() < until ? want : p.getCurrentTime?.() || 0; }, set currentTime(t) { want = Math.max(0, t); until = performance.now() + (m.paused ? 1e9 : 500); p.seekTo?.(want, true); }, get paused() { return ![1, 3].includes(p.getPlayerState?.()); }, get duration() { return p.getDuration?.() || NaN; }, get playbackRate() { return p.getPlaybackRate(); }, set playbackRate(r) { p.setPlaybackRate(r); }, play() { until = Math.min(until, performance.now() + 700); p.playVideo(); return Promise.resolve(); }, pause() { p.pauseVideo?.(); }, state: () => p.getPlayerState?.(), raw: () => p.getCurrentTime?.() || 0, kill() { try { p.destroy(); } catch {} } };
+    const p = new YT.Player('ytp', { videoId: id, width: '100%', height: '100%', playerVars: { playsinline: 1, rel: 0, origin: location.origin }, events: {
+      onReady: () => { media = yt = m; dur = p.getDuration() || dur; mediaName = 'YouTube ' + id; p.setPlaybackRate(+$('rate').value); clampView(); render(); playState(); ok(m); },
+      onStateChange: () => { if (media !== m) return; if (p.getDuration()) dur = p.getDuration(); if (p.getPlayerState() === 1) want = null; m.onstate?.(p.getPlayerState()); playState(); },
+      onError: e => { const t = [101, 150, 153].includes(e.data) ? '這支影片不讓其他網站播放。請在 YouTube 分頁播放，用「錄其他分頁」。' : '這支影片打不開，請確認網址。'; closeYT(); no(Error(t)); } } });
+  });
+}
+function closeYT() { yt?.kill(); yt = null; $('ytbox').hidden = true; $('ytbox').innerHTML = ''; $('stage').classList.remove('hasyt'); }
+function stopMedia() { media.pause?.(); if (yt) closeYT(); for (const m of [$('audio'), $('video')]) { if (m.src.startsWith('blob:')) URL.revokeObjectURL(m.src); m.removeAttribute('src'); m.load(); } $('video').hidden = true; $('stage').classList.remove('hasvid'); media = $('audio'); env = pcm = heard = null; dur = 0; mediaName = ''; }
+let info = null;
+async function openLink(url, quiet) {
+  const id = Core.videoId(url); if (!id) return note('這不是 YouTube 影片網址。'); if (inClaude) return $('dlocal').showModal();
+  $('ytgo').disabled = true; $('yttx').textContent = '正在讀取影片…';
+  try {
+    if (S.demo) { S = { title: '', cues: [], gloss: S.gloss, demo: false }; past = []; future = []; sel = 0; }
+    await openYT(id); S.yt = id; view.a = 0;
+    const o = await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id)).then(r => r.ok ? r.json() : null).catch(() => null);
+    info = o ? Core.parseTitle(o.title, o.author_name) : { songs: [], original: '', singers: [] }; if (o && (!S.title || !quiet)) S.title = info.songs[0] || o.title; after();
+    $('yttx').textContent = o ? o.title : '影片已開啟。'; $('fsong').value = info.songs[0] || ''; $('fart').value = info.original || info.singers[0] || ''; $('ytnext').hidden = false; if (!quiet) findLyrics();
+  } catch (e) { $('yttx').textContent = e.message; if (quiet) note(e.message); }
+  $('ytgo').disabled = false;
+}
+
+/* ---------- 找歌詞 ---------- */
+let found = [], fjob = 0;
+async function findLyrics() {
+  const song = $('fsong').value.trim(), art = $('fart').value.trim(), id = ++fjob; if (!song) return $('fres').textContent = '先填歌名。';
+  const g = q => 'https://www.google.com/search?q=' + encodeURIComponent(q); $('gbaha').href = g(`${song} ${art} 中文 歌詞 翻譯 site:home.gamer.com.tw`); $('gall').href = g(`${song} ${art} 歌詞 中文翻譯`); $('flinks').hidden = false; $('fres').textContent = '搜尋中…';
+  const get = q => fetch('https://lrclib.net/api/search?q=' + encodeURIComponent(q)).then(r => r.ok ? r.json() : []).catch(() => null), alt = [...new Set([art, ...(info?.singers || [])])].filter(Boolean);
+  const R = await Promise.all([...new Set([`${song} ${art}`.trim(), song, ...alt.slice(0, 3)])].map(get)); if (id !== fjob) return; const seen = new Map();
+  for (const x of R.flat()) if (x && (x.syncedLyrics || x.plainLyrics)) { const k = Math.max(0, ...[song, ...(info?.songs || [])].map(s => Core.sameSong(s, x.trackName || ''))); if (!k) continue; const score = k * 10 + (art && Core.sameSong(art, x.artistName || '') ? 5 : 0) + (x.syncedLyrics ? 2 : 0) - Math.min(4, Math.abs((x.duration || 0) - (dur || x.duration || 0)) / 30), key = Core.sameSong(x.trackName, song) + x.artistName + Math.round(x.duration / 3) + !!x.syncedLyrics; if (!seen.has(key) || seen.get(key).score < score) seen.set(key, { ...x, score }); }
+  found = [...seen.values()].sort((x, y) => y.score - x.score).slice(0, 6); const off = R.every(x => x === null);
+  $('fres').innerHTML = found.length ? found.map((x, i) => `<button class="line hit" data-hit="${i}"><b>${esc(x.trackName)}</b><span>${esc(x.artistName)}，${short(x.duration || 0)}，${x.syncedLyrics ? '有時間' : '只有文字'}</span></button>`).join('') : off ? '歌詞庫連不上，請用下面的連結找。' : '歌詞庫沒有這首。先用下面的連結找，真的沒有再用聽寫。';
+}
+$('fres').onclick = e => { const b = e.target.closest('[data-hit]'); if (!b) return; const x = found[+b.dataset.hit]; loadText(x.syncedLyrics || x.plainLyrics); note('歌詞已放進來。按「自動對時間」對上這個版本；中文可以之後補。'); };
+$('ytgo').onclick = () => openLink($('yturl').value); $('yturl').onpaste = () => setTimeout(() => Core.videoId($('yturl').value) && openLink($('yturl').value)); $('yturl').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); openLink(e.target.value); } }; $('fgo').onclick = findLyrics;
+
+/* ---------- 錄這支影片：聲音直接對齊影片時間 ---------- */
+async function recYT() {
+  if (!yt) return note('先貼上 YouTube 連結。'); let st;
+  try { st = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, preferCurrentTab: true, selfBrowserSurface: 'include', systemAudio: 'include' }); } catch { return note('沒有開始錄音。'); }
+  if (!st.getAudioTracks().length) { st.getTracks().forEach(t => t.stop()); return note('沒有收到聲音。請選「這個分頁」，並打開「同時分享分頁音訊」。'); }
+  $('dopen').close(); const me = yt, m = new MediaRecorder(new MediaStream(st.getAudioTracks())), parts = [], samples = []; let t0 = 0; me.pause(); me.currentTime = 0; me.playbackRate = 1; $('rate').value = '1'; stopAt = null; loop = false; $('loop').setAttribute('aria-pressed', false);
+  m.ondataavailable = e => e.data.size && parts.push(e.data); m.onstart = () => { t0 = performance.now(); };   // 有些瀏覽器收到第一段聲音才算開始，所以播放不能等它
+  const raw = () => me.raw?.() ?? me.currentTime, tick = setInterval(() => { if (!t0) return; const v = raw(); samples.push({ r: (performance.now() - t0) / 1000, v, on: me.state() === 1 }); $('rectx').textContent = `正在錄這支影片 ${short(v)} / ${short(dur)}，播完會自動停止`; }, 200);
+  const end = () => { if (m.state !== 'inactive') m.stop(); }; me.onstate = s => s === 0 && setTimeout(end, 300); st.getTracks().forEach(t => t.addEventListener('ended', end)); rec = end; $('recbar').hidden = false;
+  m.onstop = async () => { clearInterval(tick); me.onstate = null; st.getTracks().forEach(t => t.stop()); rec = null; $('recbar').hidden = true; me.pause();
+    try {
+      const b = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await new Blob(parts, { type: m.mimeType }).arrayBuffer()), src = new Float32Array(b.length); for (let c = 0; c < b.numberOfChannels; c++) { const x = b.getChannelData(c); for (let i = 0; i < src.length; i++) src[i] += x[i] / b.numberOfChannels; }
+      const runs = Core.stitch(samples), out = new Float32Array(Math.ceil((dur || Math.max(0, ...runs.map(r => r.to + r.shift))) * 16000)); for (const r of runs) { const i0 = Math.round(r.from * 16000), n = Math.min(Math.round((r.to - r.from) * 16000), src.length - i0), o = Math.round((r.from + r.shift) * 16000), i = Math.max(0, -o); if (n > i && o + i < out.length) out.set(src.subarray(i0 + i, i0 + Math.min(n, out.length - o)), o + i); }
+      let top = 0; for (const x of out) if (Math.abs(x) > top) top = Math.abs(x); if (top < .003) return note('錄到的是無聲的。請再錄一次，並打開「同時分享分頁音訊」。');
+      setPcm(out); keepFile(new File([wav(out, 16000)], mediaName, { type: 'audio/wav' })); save(); const sec = runs.reduce((x, r) => x + r.to - r.from, 0); note(`錄好了 ${short(sec)}，時間和影片一致。${S.cues.length ? '可以按「自動對時間」。' : '接著找歌詞，或用聽寫。'}`, S.cues.length ? '自動對時間' : '開啟', () => S.cues.length ? auto() : $('dopen').showModal(), 12000);
+    } catch { note('錄音存不起來，請再錄一次。'); } };
+  m.start(1000); me.play();
+}
+function setPcm(x) { pcm = x; heard = null; loadPeaks([x], 16000); peakMax = 1; render(); }
+$('recyt').onclick = recYT;
+
+/* ---------- 沒有歌詞：聽寫 ---------- */
+async function dictate() {
+  if (inClaude) return $('dlocal').showModal(); if (run1) return $('dauto').showModal(); if (S.demo) return note('先開啟你的影片或歌曲。'); if (!pcm) return note(yt ? '先錄這支影片，才有聲音可以聽寫。' : '先開啟影音檔，才有聲音可以聽寫。');
+  if (S.cues.length && !S.cues.every(c => c.dict) && !dictate.sure) { dictate.sure = true; setTimeout(() => dictate.sure = false, 8000); return note('聽寫會取代現在的字幕。', '確定聽寫', dictate, 8000); } dictate.sure = false;
+  const size = $('dsize').value; if (size === 'large' && !(await navigator.gpu?.requestAdapter().catch(() => null))?.features.has('shader-f16')) return note('這台電腦的瀏覽器不支援「較準」的模型，請改用「較快」。');
+  const ctl = run1 = new AbortController(), src = pcm; $('dopen').close(); $('aubar').value = 0; $('autx').textContent = '準備中'; $('dauto').showModal();
+  try {
+    const r = await Engine.dictate({ pcm: src, em: heard?.pcm === src ? heard.em : null, size, lang: $('dlang').value, signal: ctl.signal, cut: Core.voiceSpans, onProgress: (p, t) => { $('aubar').value = p; $('autx').textContent = t; } }); if (pcm === src) heard = { pcm: src, em: r.em };
+    const L = Core.tidyDictation(r.segs); if (!L.length) throw Error('沒有聽到可以寫下來的句子。伴奏太大聲時常會這樣。'); push(); S.cues = L.map(x => Core.cue(x.s, x.e, x.text, '', { dict: true })); sel = 0; after();
+    $('autx').textContent = '正在對時間'; const idx = S.cues.map((_, i) => i), q = await Engine.run({ pcm: src, em: heard?.em, lines: S.cues.map(c => c.src), old: S.cues.map(c => ({ s: c.s })), pins: [], duration: src.length / 16000, signal: ctl.signal, onProgress: (p, t) => { $('aubar').value = p; $('autx').textContent = t; } });
+    // 聽寫本來就知道大概位置：只採用離原位置不遠的結果，其他維持聽寫的時間
+    S.cues = S.cues.map((c, i) => { const h = q.rows.find(x => x.i === i && Math.abs(x.s - c.s) < 1.5); return h ? { ...c, s: h.s, e: h.e } : c; }); after();
+    note(`聽寫出 ${S.cues.length} 句草稿。唱歌常會聽錯字，請逐句核對。`, '還原', undo, 12000);
+  } catch (e) { note(ctl.signal.aborted ? '已停止。' : e.message || '聽寫沒有完成。'); }
+  run1 = null; $('dauto').close();
+}
+$('dict').onclick = dictate;
+
 /* ---------- 開啟檔案 ---------- */
 let loading = '', job = 0;
 async function loadMedia(file) {
-  media.pause(); const url = URL.createObjectURL(file), isV = file.type.startsWith('video') || /\.(mkv|mp4|mov)$/i.test(file.name), id = ++job;
+  if (yt) closeYT(); S.yt = null; media.pause(); const url = URL.createObjectURL(file), isV = file.type.startsWith('video') || /\.(mkv|mp4|mov)$/i.test(file.name), id = ++job;
   for (const m of [$('audio'), $('video')]) { if (m.src.startsWith('blob:')) URL.revokeObjectURL(m.src); m.removeAttribute('src'); m.load(); }
   media = isV ? $('video') : $('audio'); $('video').hidden = !isV; $('stage').classList.toggle('hasvid', isV); media.src = url; dur = 0; env = null; pcm = null; heard = null; mediaName = file.name; keepFile(file); view.a = 0; $('mname').textContent = file.name;
   if (S.demo) { S = { title: '', cues: [], gloss: S.gloss, demo: false }; past = []; future = []; sel = 0; }
   if (!S.title) S.title = file.name.replace(/\.[^.]+$/, ''); after();
   if (file.size > 4e8) { draw(); return note('檔案超過 400 MB，只播放、不畫波形，避免瀏覽器當掉。'); }
   loading = '正在讀取波形…'; draw();
-  try { const buf = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await file.arrayBuffer()); if (id !== job) return; const mix = new Float32Array(buf.length), C = buf.numberOfChannels; for (let k = 0; k < C; k++) { const d = buf.getChannelData(k); for (let i = 0; i < mix.length; i++) mix[i] += d[i] / C; } pcm = mix; loadPeaks([mix], 16000); dur ||= buf.duration; }
+  try { const mix = await toPcm(file); if (id !== job) return; pcm = mix; loadPeaks([mix], 16000); dur ||= mix.length / 16000; }
   catch { if (id === job) note('讀不出這個檔案的聲音，仍可播放和打點。換成 MP3 或 WAV 通常就有波形。'); }
   finally { if (id === job) { loading = ''; render(); } }
 }
+async function toPcm(file) { const buf = await new OfflineAudioContext(1, 1, 16000).decodeAudioData(await file.arrayBuffer()), mix = new Float32Array(buf.length), C = buf.numberOfChannels; for (let k = 0; k < C; k++) { const d = buf.getChannelData(k); for (let i = 0; i < mix.length; i++) mix[i] += d[i] / C; } return mix; }
 function loadPeaks(ch, sr) { const n = Math.floor(ch[0].length / sr * RATE), out = new Float32Array(n); let max = 0; for (let i = 0; i < n; i++) { const a = Math.floor(i * sr / RATE), b = Math.floor((i + 1) * sr / RATE); let m = 0; for (const d of ch) for (let j = a; j < b; j++) { const v = Math.abs(d[j]); if (v > m) m = v; } out[i] = m; if (m > max) max = m; } env = out; peakMax = max || 1; if (max) for (let i = 0; i < n; i++) env[i] /= max; peakMax = 1; }
 function loadText(text, name) {
   const c = Core.parse(text).filter(x => x.src || x.zh); if (!c.length) return note('沒有讀到字幕。支援 SRT、VTT、LRC，或一行原文一行中文的文字。');
   const lost = c.filter(x => !timed(x)).length, wasDemo = S.demo;
-  if (wasDemo) { media.pause(); media.removeAttribute('src'); media.load(); env = pcm = heard = null; dur = 0; mediaName = ''; past = []; future = []; S.title = ''; } else push();
+  if (wasDemo) { stopMedia(); past = []; future = []; S.title = ''; } else push();
   S.cues = c; S.demo = false; sel = 0; if (name && !S.title) S.title = name.replace(/\.[^.]+$/, ''); const last = Math.max(0, ...c.filter(timed).map(x => x.e)); if (!mediaName) dur = last + 2; view.a = 0;
   $('dopen').close(); after(); $('rows').scrollTop = 0;
   note(lost ? `已載入 ${c.length} 句，其中 ${lost} 句沒有時間。${mediaName ? '按「跟著打點」邊聽邊對。' : '開啟影音檔後就能打點。'}` : `已載入 ${c.length} 句。`);
@@ -233,8 +317,9 @@ async function take(files) { for (const f of files) { if (/\.(srt|vtt|lrc|txt)$/
 $('open').onclick = () => $('dopen').showModal(); $('pickm').onclick = () => $('fm').click(); $('picks').onclick = () => $('fs').click();
 for (const k of ['fm', 'fs']) $(k).onchange = e => { take([...e.target.files].sort((a, b) => /\.(srt|vtt|lrc|txt)$/i.test(a.name) - /\.(srt|vtt|lrc|txt)$/i.test(b.name))); e.target.value = ''; };
 $('usepaste').onclick = () => { if ($('paste').value.trim()) { loadText($('paste').value); $('paste').value = ''; } else note('先貼上字幕或歌詞。'); };
-$('blank').onclick = () => { const keep = S.demo; if (keep) { media.pause(); media.removeAttribute('src'); media.load(); env = pcm = heard = null; dur = 0; mediaName = ''; } push(); S.cues = []; S.title = ''; S.demo = false; $('dopen').close(); after(); note('已清空。', '還原', undo); };
+$('blank').onclick = () => { const keep = S.demo; if (keep) stopMedia(); push(); S.cues = []; S.title = ''; S.demo = false; $('dopen').close(); after(); note('已清空。', '還原', undo); };
 let depth = 0; addEventListener('dragenter', e => { if (e.dataTransfer?.types.includes('Files')) { depth++; $('drop').hidden = false; } }); addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; $('drop').hidden = true; } }); addEventListener('dragover', e => e.preventDefault()); addEventListener('drop', e => { e.preventDefault(); depth = 0; $('drop').hidden = true; take([...e.dataTransfer.files].sort((a, b) => /\.(srt|vtt|lrc|txt)$/i.test(a.name) - /\.(srt|vtt|lrc|txt)$/i.test(b.name))); });
+document.querySelectorAll('dialog').forEach(d => d.addEventListener('close', () => d.contains($('msg')) && document.body.append($('msg'))));
 document.querySelectorAll('[data-x]').forEach(b => b.onclick = () => b.closest('dialog').close());
 
 /* ---------- 自動對時間 ---------- */
@@ -244,7 +329,7 @@ async function auto() {
   const idx = S.cues.map((c, i) => i).filter(i => S.cues[i].src.trim());
   if (S.demo) return note('示範的聲音是電腦合成的，沒有歌詞可以聽。請按「開啟」換成你的歌。');
   if (!idx.length) return note(S.cues.length ? '自動對時間要看原文，這份字幕只有中文。' : '先按「開啟」匯入歌詞。');
-  if (!pcm) return note(loading ? '還在讀取聲音，請稍等。' : '先按「開啟」選擇影音檔，才有聲音可以對。');
+  if (!pcm) return note(loading ? '還在讀取聲音，請稍等。' : (yt ? '先在「開啟」裡錄這支影片，才有聲音可以對。' : '先按「開啟」選擇影音檔，才有聲音可以對。'));
   if (inClaude) return $('dlocal').showModal();
   if (pcm.length / 16000 > 1500) return note('目前一次最多處理 25 分鐘，請先把檔案分段。');
   const ctl = run1 = new AbortController(), src = pcm, before = S.cues; $('aubar').value = 0; $('autx').textContent = '準備中'; $('dauto').showModal(); $('auto').textContent = '對時間中…';
@@ -261,7 +346,7 @@ async function auto() {
 $('auto').onclick = auto; $('austop').onclick = () => run1?.abort(new DOMException('stop', 'AbortError')); $('auhide').onclick = () => $('dauto').close();
 
 /* ---------- 錄分頁聲音（YouTube 等） ---------- */
-let rec = null; if (inClaude || !navigator.mediaDevices?.getDisplayMedia) $('recbox').hidden = true;
+let rec = null; if (inClaude || !navigator.mediaDevices?.getDisplayMedia) $('recbox').hidden = $('recyt').hidden = true;
 async function recStart() {
   let st; try { st = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, systemAudio: 'include' }); } catch { return note('沒有開始錄音。'); }
   if (!st.getAudioTracks().length) { st.getTracks().forEach(t => t.stop()); return note('沒有收到聲音。請選「Chrome 分頁」，並打開「同時分享分頁音訊」。'); }
@@ -269,7 +354,7 @@ async function recStart() {
   const ac = new AudioContext(), an = ac.createAnalyser(), buf = new Float32Array(1024); ac.createMediaStreamSource(new MediaStream(st.getAudioTracks())).connect(an); let loud = false;
   const tick = setInterval(() => { an.getFloatTimeDomainData(buf); if (buf.some(x => Math.abs(x) > .01)) loud = true; $('rectx').textContent = `正在錄音 ${short((Date.now() - t0) / 1000)}${loud ? '' : '，還沒收到聲音，請播放影片'}`; }, 300);
   const end = () => { if (m.state !== 'inactive') m.stop(); }; st.getTracks().forEach(t => t.addEventListener('ended', end)); rec = end; $('rec').textContent = '停止錄音'; $('dopen').close(); $('recbar').hidden = false;
-  m.onstop = async () => { clearInterval(tick); st.getTracks().forEach(t => t.stop()); ac.close(); rec = null; $('rec').textContent = '開始錄音'; $('recbar').hidden = true;
+  m.onstop = async () => { clearInterval(tick); st.getTracks().forEach(t => t.stop()); ac.close(); rec = null; $('rec').textContent = '錄其他分頁'; $('recbar').hidden = true;
     if (!loud) return note('整段都沒有聲音，沒有保存。請確認有打開「同時分享分頁音訊」。');
     try { const a = await new OfflineAudioContext(1, 1, 32000).decodeAudioData(await new Blob(parts, { type: m.mimeType }).arrayBuffer()), d = new Float32Array(a.length); for (let c = 0; c < a.numberOfChannels; c++) { const x = a.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] += x[i] / a.numberOfChannels; } let b = d.findIndex(x => Math.abs(x) > .004); b = Math.max(0, b); let e = d.length; while (e > b && Math.abs(d[e - 1]) < .002) e--; await loadMedia(new File([wav(d.subarray(b, e), 32000)], `錄音 ${new Date().toLocaleString('sv').slice(0, 16).replace(':', '.')}.wav`, { type: 'audio/wav' })); note(`錄好了，共 ${short((e - b) / 32000)}。開頭的空白已經切掉。`); } catch { note('錄音存不起來，請再錄一次。'); } };
   m.start(1000);
@@ -279,7 +364,7 @@ $('rec').onclick = () => rec ? rec() : recStart(); $('recstop').onclick = () => 
 /* ---------- 記住上次的影音檔，重新整理後不用再選 ---------- */
 const shelf = (mode, fn) => new Promise((ok, no) => { const q = indexedDB.open('kotoba-desk', 1); q.onupgradeneeded = () => q.result.createObjectStore('f'); q.onerror = () => no(q.error); q.onsuccess = () => { const t = q.result.transaction('f', mode), r = fn(t.objectStore('f')); t.oncomplete = () => { q.result.close(); ok(r.result); }; t.onabort = t.onerror = () => { q.result.close(); no(t.error); }; }; });
 function keepFile(f) { if (f.kept) return; (f.size < 3e8 ? shelf('readwrite', s => s.put(f, 'last')) : shelf('readwrite', s => s.delete('last'))).catch(() => {}); }
-async function again() { try { const f = await shelf('readonly', s => s.get('last')); if (!f || f.name !== mediaNameWant) return false; f.kept = true; await loadMedia(f); return true; } catch { return false; } }
+async function again() { try { const f = await shelf('readonly', s => s.get('last')); if (!f || f.name !== mediaNameWant) return false; f.kept = true; if (S.yt) { await openLink('https://youtu.be/' + S.yt, true); if (!yt) return false; setPcm(await toPcm(f)); return true; } await loadMedia(f); return true; } catch { return false; } }
 let mediaNameWant = '';
 
 /* ---------- 匯出 ---------- */
@@ -335,7 +420,7 @@ function demo() {
 }
 function start(hot) {
   let old = hot?.cues ? hot : null; if (!old) try { old = JSON.parse(localStorage.getItem(KEY)); } catch {}
-  if (old?.cues && !old.demo) { S = { title: old.title || '', cues: old.cues, gloss: old.gloss || '', demo: false }; sel = old.sel || 0; dur = Math.max(0, ...S.cues.filter(timed).map(c => c.e)) + 2; mediaNameWant = old.mediaName || ''; const ask = () => S.cues.length && note(old.mediaName ? `接續上次的字幕。請重新開啟「${old.mediaName}」。` : '接續上次的字幕。', '開啟', () => $('dopen').showModal()); mediaNameWant ? again().then(ok => ok ? note('已接續上次的字幕和影音。') : ask()) : ask(); }
+  if (old?.cues && !old.demo) { S = { title: old.title || '', cues: old.cues, gloss: old.gloss || '', yt: old.yt || null, demo: false }; sel = old.sel || 0; dur = Math.max(0, ...S.cues.filter(timed).map(c => c.e)) + 2; mediaNameWant = old.mediaName || ''; const ask = () => S.cues.length && note(old.mediaName ? `接續上次的字幕。請重新開啟「${old.mediaName}」。` : '接續上次的字幕。', '開啟', () => $('dopen').showModal()); mediaNameWant ? again().then(async ok => { if (!ok && S.yt && !yt) await openLink('https://youtu.be/' + S.yt, true); return ok || !!yt; }).then(ok => ok ? note('已接續上次的字幕和影音。') : ask()) : ask(); }
   else { const c = demo(); S = { title: '示範曲　夜明けの駅', cues: old?.cues || c, gloss: old?.gloss || '', demo: true }; sel = old?.sel ?? 4; media.currentTime = S.cues[sel]?.s ?? 0; }
   view.a = timed(S.cues[sel] || {}) ? Math.max(-.5, S.cues[sel].s - 3) : 0; playState(); render(); scrollTo(sel);
 }

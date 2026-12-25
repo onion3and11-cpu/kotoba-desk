@@ -68,5 +68,24 @@ const Engine = (() => {
     }
     onProgress(1, '正在整理結果'); return { ...await match({ em, more, lines, old, pins, duration }, signal), em };
   }
-  return { run, listen, match, MODEL };
+  /* 沒有歌詞時：用 Whisper 聽寫。先用音素模型找出哪裡有人聲，只聽那些地方 */
+  const TF = CDN + '@huggingface/transformers@3.7.5';
+  const SCRIBE = { small: { id: 'onnx-community/whisper-small', device: 'wasm', dtype: { encoder_model: 'q8', decoder_model_merged: 'q8' }, mb: 250 }, large: { id: 'onnx-community/whisper-large-v3-turbo', device: 'webgpu', dtype: { encoder_model: 'q4f16', decoder_model_merged: 'q4f16' }, mb: 565 } };
+  function scribeMain(TF) {
+    let pipe; onmessage = async ({ data: d }) => { try {
+      if (d.conf) { const { pipeline, env } = await import(TF); env.allowLocalModels = false; const got = {}; pipe = await pipeline('automatic-speech-recognition', d.conf.id, { device: d.conf.device, dtype: d.conf.dtype, progress_callback: p => { if (p.total && p.status === 'progress') { got[p.file] = p.loaded; postMessage({ step: 'load', n: Object.values(got).reduce((x, y) => x + y, 0) }); } } }); return postMessage({ ready: true }); }
+      const r = await pipe(d.pcm, { language: d.lang, task: 'transcribe', return_timestamps: true, no_repeat_ngram_size: 0, max_new_tokens: 200 }); postMessage({ chunks: (r.chunks || [{ text: r.text, timestamp: [0, null] }]).map(c => ({ text: c.text, s: c.timestamp[0], e: c.timestamp[1] })) });
+    } catch (x) { postMessage({ error: String(x?.message || x) }); } };
+  }
+  async function dictate({ pcm, em, lang = 'japanese', size = 'small', onProgress = () => {}, signal, cut }) {
+    em ||= await listen(pcm, (p, t) => onProgress(p * .35, t), signal); const conf = SCRIBE[size], spans = cut(alignFactory().voiceOf(em)), w = spawn(scribeMain, TF), out = [];
+    try {
+      await call(w, { conf }, null, signal, m => onProgress(.35 + Math.min(.99, m.n / 1e6 / conf.mb) * .25, `第一次使用，正在下載聽寫模型 ${Math.round(m.n / 1e6)} / 約 ${conf.mb} MB`));
+      for (const [k, [s, e]] of spans.entries()) {
+        onProgress(.6 + k / spans.length * .4, `正在聽寫 ${k + 1} / ${spans.length} 段`); const x = pcm.slice(Math.round(s * 16000), Math.round(e * 16000)), r = await call(w, { pcm: x, lang }, [x.buffer], signal), L = e - s;
+        for (const [i, c] of r.chunks.entries()) { const a = Math.min(L - .2, Math.max(0, c.s ?? 0)), nx = r.chunks[i + 1]?.s, b = Math.min(L, c.e ?? nx ?? L); out.push({ text: c.text, s: s + a, e: s + Math.max(a + .3, b) }); }
+      }
+    } finally { w.terminate(); } return { segs: out, em, spans };
+  }
+  return { run, listen, match, dictate, MODEL, SCRIBE };
 })();

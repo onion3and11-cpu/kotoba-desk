@@ -85,7 +85,8 @@ const Core = (() => {
     return L.slice(best[0], end + 1);
   }
   function parsePlain(text) {
-    const L = tidyLines(lyricBlock(text.split('\n'))); if (!L.length) return [];
+    let L = tidyLines(lyricBlock(text.split('\n'))); if (!L.length) return [];
+    { const f = L.findLastIndex(isForeign), rest = L.slice(f + 2); if (f > 3 && rest.some(x => x.length > 12 || /翻譯|翻译|問題|轉載|转载|留言|感謝|謝謝|請告知/.test(x))) L = L.slice(0, f + 2); }   // 譯者後記
     if (L.some(x => x.includes('\t'))) return L.map(x => { const [a, ...b] = x.split('\t'); return cue(null, null, a.trim(), b.join(' ').trim()); });
     if (zhOnly(L)) return L.map(x => cue(null, null, '', x));
     // 整段原文之後接整段中文
